@@ -246,8 +246,11 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--surface-2)}
 .pub{max-width:880px;margin:0 auto;padding:28px 16px 60px;display:flex;flex-direction:column;gap:18px}
 .pub-head{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 .pub-head img{width:96px;background:#fff;border-radius:10px;padding:6px}
-.pub-card{display:grid;grid-template-columns:220px minmax(0,1fr);gap:18px;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px}
+.pub-card{display:grid;grid-template-columns:280px minmax(0,1fr);align-items:start;gap:18px;background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:16px}
 .pub-card .ph{aspect-ratio:4/5;border-radius:12px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:26px;text-align:center;padding:12px}
+.pub-card .art-full{display:block;align-self:start;border-radius:12px;overflow:hidden;background:var(--surface-2);border:1px solid var(--line)}
+.pub-card .art-full img,.pub-card .art-full video{display:block;width:100%;height:auto;max-height:75vh;object-fit:contain}
+.pub-card .art-file{display:flex;align-items:center;justify-content:center;gap:8px;min-height:160px;font-weight:600;text-decoration:none}
 .pub-card h3{margin:0 0 6px;font-size:19px}
 .pub-card .cap{white-space:pre-wrap;background:var(--surface-2);border-radius:10px;padding:10px 12px;margin:10px 0}
 .pub-card .acts{display:flex;gap:8px;flex-wrap:wrap}
@@ -271,7 +274,9 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--surface-2)}
 .agenda .ad.today .d b{color:var(--orange)}
 .agenda .ad .evs{display:flex;flex-direction:column;gap:6px}
 .fields{grid-template-columns:minmax(0,1fr)}
-.pub-card{grid-template-columns:minmax(0,1fr)}
+.pub-card{grid-template-columns:minmax(0,1fr);padding:12px;gap:14px}
+.pub-card .acts .btn{flex:1 1 140px}
+.pub-head img{width:72px}
 .pub-card .ph{max-height:260px;aspect-ratio:auto;min-height:200px}
 .load-row{grid-template-columns:110px minmax(0,1fr) 28px}
 .top{padding-block:18px}
