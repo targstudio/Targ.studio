@@ -74,7 +74,8 @@ app.get('/api/public/aprovacao/:token', async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT p.id, p.title, p.format, p.caption, p.publish_at, p.approval_requested_at,
        (SELECT GROUP_CONCAT(platform) FROM post_platforms WHERE post_id = p.id) AS platforms,
-       (SELECT id FROM assets WHERE post_id = p.id ORDER BY version DESC LIMIT 1) AS asset_id
+       (SELECT id FROM assets WHERE post_id = p.id ORDER BY version DESC LIMIT 1) AS asset_id,
+       (SELECT content_type FROM assets WHERE post_id = p.id ORDER BY version DESC LIMIT 1) AS asset_type
      FROM posts p WHERE p.client_id = ? AND p.status = 'aprovacao' ORDER BY p.publish_at`
   ).bind(client.id).all();
   return c.json({ client: { name: client.name, color: client.color }, posts: results.map(withPlatforms) });

@@ -558,6 +558,14 @@ root.addEventListener('drop', async (e) => {
 });
 
 // ---------- Página pública de aprovação ----------
+function artPreview(p, token, color) {
+  if (!p.asset_id || DEMO) return `<div class="ph" style="background:${esc(color)}">${esc(p.title)}</div>`;
+  const url = `/api/public/aprovacao/${esc(token)}/arquivo/${esc(p.asset_id)}`;
+  const type = p.asset_type || 'image/';
+  if (type.startsWith('video/')) return `<div class="art-full"><video src="${url}" controls playsinline preload="metadata"></video></div>`;
+  if (type.startsWith('image/')) return `<a class="art-full" href="${url}" target="_blank" rel="noopener" title="Ver em tamanho real"><img src="${url}" alt="Arte: ${esc(p.title)}" loading="lazy"></a>`;
+  return `<a class="art-full art-file" href="${url}" target="_blank" rel="noopener">${icon('img')}Abrir arquivo da arte</a>`;
+}
 async function renderApproval(token) {
   let data;
   try { data = await api('GET', `/api/public/aprovacao/${token}`); }
@@ -568,7 +576,7 @@ async function renderApproval(token) {
       ${S.me ? `<a class="btn line" href="#inicio">${icon('left')}Voltar ao sistema</a>` : ''}</div>
       ${data.posts.length ? '' : `<div class="empty-ok">${icon('checkc')}Tudo em dia! Nenhum post aguardando aprovação.</div>`}
       ${data.posts.map((p) => `<article class="pub-card">
-        <div class="ph" style="background:${esc(data.client.color)}">${p.asset_id && !DEMO ? `<img src="/api/public/aprovacao/${esc(token)}/arquivo/${esc(p.asset_id)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:12px">` : esc(p.title)}</div>
+        ${artPreview(p, token, data.client.color)}
         <div><h3>${esc(p.title)}</h3><div style="display:flex;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:14px"><span>${icon('cal')} ${esc(fmtDT(p.publish_at))}</span><span>${esc(FORMAT_LABEL[p.format])}</span><span class="plat">${p.platforms.map((x) => icon(PLATFORM_ICON[x])).join('')}</span></div>
           ${p.caption ? `<div class="cap">${esc(p.caption)}</div>` : ''}
           ${done[p.id] ? `<div class="done-note" style="background:var(--${done[p.id] === 'aprovar' ? 'ok' : 'warn'}-soft);color:var(--${done[p.id] === 'aprovar' ? 'ok' : 'warn'})">${done[p.id] === 'aprovar' ? 'Aprovado. Obrigado!' : 'Pedido de ajuste enviado para a equipe.'}</div>` : `
