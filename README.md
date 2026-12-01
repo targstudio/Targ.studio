@@ -4,23 +4,26 @@ Sistema de tarefas e calendário editorial da TARG Studio de Ideias, rodando int
 
 ## O que já tem (MVP)
 
-- **Login e senha** com dois papéis: administrador (vê tudo, gerencia equipe e clientes) e usuário (vê só os clientes liberados para ele).
+- **Login e senha** com três tipos de acesso: administrador (vê tudo, gerencia equipe, clientes e acessos), equipe (vê só os clientes liberados) e cliente (vê só as contas marcadas pelo admin, nunca outros clientes).
+- **Login de cliente:** cria e edita cards só no Brainstorm; o post chega a ele em Em aprovação, onde aprova (vai direto para Aprovados) ou pede ajustes com comentário (volta para Design).
 - **Workspace por cliente** com Kanban, Calendário e Lista.
-- **Fluxo do post:** Ideia → Briefing → Design → Revisão interna → Aprovação do cliente → Agendado → Publicado. Toda mudança de etapa fica no histórico.
+- **Etapas do kanban:** Brainstorm → Copy → Design → Em aprovação → Aprovados → Postados (no banco: ideia, briefing, design, aprovacao, agendado, publicado). Toda mudança de etapa fica no histórico.
+- **Lembretes de postagem:** os posts aprovados pelo cliente, por data, com Postar hoje / amanhã / atrasado e o botão Postado.
 - **Etiquetas de prazo e botões de atenção** (regras em `public/js/deadlines.js`, usadas pelo navegador e pelo cron):
 
   | Etiqueta | Quando aparece | Botões |
   |---|---|---|
-  | Publicação atrasada | data de publicação passou e não foi publicado | Marcar publicado, Reagendar |
-  | Publica hoje · não agendado | publica hoje e ainda não está agendado | Marcar agendado, Abrir |
+  | Publicação atrasada | data de publicação passou e não foi publicado | Marcar postado, Reagendar |
+  | Publica hoje · sem aprovação | publica hoje e o cliente ainda não aprovou | Cobrar aprovação, Abrir |
+  | Postar hoje / Postar amanhã | aprovado pelo cliente, data de publicação chegando | Marcar postado |
   | Atrasado N dias | prazo da etapa passou | Abrir, Reagendar |
   | Cliente sem resposta há N dias | em aprovação há 2 dias ou mais | Cobrar aprovação, Abrir |
   | Vence hoje / Vence amanhã | prazo da etapa | Abrir |
   | Aguardando aprovação | enviado ao cliente | Cobrar aprovação |
   | Sem responsável | ninguém atribuído | Abrir |
-  | Agendado / Publicado | tudo certo | — |
+  | Aprovado / Postado | tudo certo | — |
 
-- **Link de aprovação do cliente** (sem login): o cliente abre `/aprovar/<token>`, aprova ou pede ajustes. Aprovado vai para Agendado; ajuste volta para Design com o comentário.
+- **Link de aprovação do cliente** (sem login): o cliente abre `/aprovar/<token>`, aprova ou pede ajustes. Aprovado vai para Aprovados; ajuste volta para Design com o comentário.
 - **Cobrar aprovação** monta a mensagem com o link e abre o WhatsApp do cliente.
 - **Artes com versões** no R2 (v1, v2, …) e comentários por post.
 - **Painel inicial** com faixa de avisos acionáveis, números do dia, próximas publicações e carga da equipe.
