@@ -8,6 +8,7 @@ Sistema de tarefas e calendário editorial da TARG Studio de Ideias, rodando int
 - **Login de cliente:** cria e edita cards só no Brainstorm; o post chega a ele em Em aprovação, onde aprova (vai direto para Aprovados) ou pede ajustes com comentário (volta para Design).
 - **Workspace por cliente** com Kanban, Calendário e Lista.
 - **Etapas do kanban:** Brainstorm → Copy → Design → Em aprovação → Aprovados → Postados (no banco: ideia, briefing, design, aprovacao, agendado, publicado). Toda mudança de etapa fica no histórico.
+- **Grupos e unidades:** um cliente pode ser um grupo com unidades (na tela nunca usamos "subempresa"). O mapa de prazos fica no ambiente de cada cliente, com uma linha por unidade.
 - **Lembretes de postagem:** os posts aprovados pelo cliente, por data, com Postar hoje / amanhã / atrasado e o botão Postado.
 - **Etiquetas de prazo e botões de atenção** (regras em `public/js/deadlines.js`, usadas pelo navegador e pelo cron):
 
