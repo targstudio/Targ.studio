@@ -188,12 +188,27 @@ async function setMemberships(c: C, userId: string, clientIds: string[]) {
 }
 
 // ---------- Clientes ----------
+// Grupo de empresas: só um nível (o grupo não pode ser subempresa, e quem tem subempresas não entra em outro grupo).
+// Devolve o parent_id validado (string ou null) ou uma resposta de erro.
+async function checkParent(c: C, id: string, parentId: unknown): Promise<string | null | Response> {
+  if (!parentId) return null;
+  const pid = String(parentId);
+  if (pid === id) return bad(c, 'Um cliente não pode ser grupo de si mesmo.');
+  const parent = await c.env.DB.prepare('SELECT parent_id FROM clients WHERE id = ?').bind(pid).first<{ parent_id: string | null }>();
+  if (!parent) return bad(c, 'Grupo não encontrado.', 404);
+  if (parent.parent_id) return bad(c, 'Escolha um grupo principal, não uma subempresa.');
+  const kids = await c.env.DB.prepare('SELECT 1 FROM clients WHERE parent_id = ? LIMIT 1').bind(id).first();
+  if (kids) return bad(c, 'Este cliente já é um grupo com subempresas.');
+  return pid;
+}
 app.post('/api/clients', adminOnly, async (c) => {
   const b = await c.req.json();
   if (!b.name) return bad(c, 'Informe o nome do cliente.');
   const id = uid();
-  await c.env.DB.prepare('INSERT INTO clients (id, name, color, instagram, linkedin, whatsapp, notes, approval_token) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, b.name, b.color || '#CD8737', b.instagram || null, b.linkedin || null, b.whatsapp || null, b.notes || null, randomToken(18)).run();
+  const parent = await checkParent(c, id, b.parent_id);
+  if (parent instanceof Response) return parent;
+  await c.env.DB.prepare('INSERT INTO clients (id, name, color, instagram, linkedin, whatsapp, notes, approval_token, parent_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, b.name, b.color || '#CD8737', b.instagram || null, b.linkedin || null, b.whatsapp || null, b.notes || null, randomToken(18), parent).run();
   return c.json({ id });
 });
 
@@ -203,6 +218,11 @@ app.patch('/api/clients/:id', adminOnly, async (c) => {
   const args: unknown[] = [];
   for (const k of ['name', 'color', 'instagram', 'linkedin', 'whatsapp', 'notes'] as const) if (k in b) { sets.push(`${k} = ?`); args.push(b[k]); }
   if ('active' in b) { sets.push('active = ?'); args.push(b.active ? 1 : 0); }
+  if ('parent_id' in b) {
+    const parent = await checkParent(c, c.req.param('id')!, b.parent_id);
+    if (parent instanceof Response) return parent;
+    sets.push('parent_id = ?'); args.push(parent);
+  }
   if (sets.length) await c.env.DB.prepare(`UPDATE clients SET ${sets.join(', ')} WHERE id = ?`).bind(...args, c.req.param('id')).run();
   return c.json({ ok: true });
 });

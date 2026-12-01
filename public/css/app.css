@@ -276,3 +276,13 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--surface-2)}
 .load-row{grid-template-columns:110px minmax(0,1fr) 28px}
 .top{padding-block:18px}
 }
+
+/* Grupos de empresas */
+.nav a.sub{padding-left:30px;font-size:.94em}
+.nav a.sub .dot{width:8px;height:8px}
+.subs-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:16px}
+.subs-bar>span{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-right:4px}
+.subs-bar a{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--surface-2);color:var(--ink);text-decoration:none;font-weight:500;font-size:14px}
+.subs-bar a:hover{background:var(--purple-soft)}
+.pcard .sub-name{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}
+.sub-row td{background:var(--surface-2)}
