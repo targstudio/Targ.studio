@@ -1,0 +1,11 @@
+export const STATUSES: { id: string; label: string }[];
+export const STATUS_LABEL: Record<string, string>;
+export const PLATFORMS: { id: string; label: string }[];
+export const FORMATS: { id: string; label: string }[];
+export type Alert = { code: string; label: string; tone: string; priority: number; actions: string[]; days?: number };
+export function todayIn(tz?: string, d?: Date): string;
+export function dayDiff(a: string, b: string): number;
+export function postAlerts(post: any, today: string): Alert[];
+export function primaryAlert(post: any, today: string): Alert | null;
+export function actionableAlerts(posts: any[], today: string): { post: any; alert: Alert }[];
+export function matchesFilter(post: any, filterId: string, today: string): boolean;

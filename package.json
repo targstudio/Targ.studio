@@ -1,0 +1,20 @@
+{
+  "name": "targ-sistema",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "cf-typegen": "wrangler types",
+    "db:migrate:local": "wrangler d1 migrations apply targ-db --local",
+    "db:migrate": "wrangler d1 migrations apply targ-db --remote",
+    "typecheck": "wrangler types && tsc --noEmit",
+    "preview": "node scripts/build-preview.mjs"
+  },
+  "dependencies": { "hono": "^4.13.23" },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.170.0"
+  }
+}
