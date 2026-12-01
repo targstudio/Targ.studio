@@ -1,12 +1,12 @@
 import { api, approvalUrl, DEMO } from './api.js';
-import { STATUSES, STATUS_LABEL, PLATFORMS, FORMATS, ALERT_FILTERS, postAlerts, primaryAlert, actionableAlerts, matchesFilter, dayDiff, todayIn } from './deadlines.js';
+import { STATUSES, STATUS_LABEL, PLATFORMS, FORMATS, ALERT_FILTERS, STAGE_OWNER, AREA_LABEL, LABEL_SUGGESTIONS, postAlerts, primaryAlert, actionableAlerts, matchesFilter, dayDiff, todayIn, ownerFor, defaultChecklist, labelColor, taskDate } from './deadlines.js';
 import { thumb, previewHtml, mediaSrc } from './preview.js';
 import { esc, icon, PLATFORM_ICON, avatar, fmtLong, fmtShort, fmtDT, monthTitle, WEEKDAYS, wdShort, addDays, ago, tag, toast, copyText, modal } from './ui.js';
 
 const LOGO = window.TARG_LOGO || '/img/logo-targ.png';
 const root = document.getElementById('root');
 const S = { me: null, clients: [], users: [], members: [], posts: [], today: todayIn(), route: 'inicio', clientId: null, tab: 'geral', cardFilter: 'todos', q: '', showDone: false,
-  month: null, filter: null, showDue: true, dismissed: new Set(), showAllAlerts: false, menu: false };
+  month: null, filter: null, showDue: true, dismissed: new Set(), showAllAlerts: false, menu: false, templates: [], brandFiles: {}, dayUser: null, dayTab: 'hoje' };
 const STATUS_COLOR = { ideia: '#b9aec6', briefing: '#9b84b8', design: '#7a55a3', aprovacao: '#cd8737', agendado: '#2a63c4', publicado: '#22835a' };
 const FORMAT_LABEL = Object.fromEntries(FORMATS.map((f) => [f.id, f.label]));
 const client = (id) => S.clients.find((c) => c.id === id);
@@ -21,6 +21,19 @@ const isAdmin = () => S.me?.role === 'admin';
 // Login de cliente: vê só as próprias contas, cria e edita ideias no Brainstorm e aprova o que está Em aprovação
 const isClient = () => S.me?.kind === 'cliente';
 const CLIENT_TAB_IDS = ['geral', 'kanban', 'calendario', 'cronograma', 'lista'];
+// Equipe da agência (sem os logins de cliente), etiquetas e checklist do card
+const teamUsers = () => S.users.filter((u) => u.active && u.kind !== 'cliente');
+const labelsOf = (p) => (Array.isArray(p.labels) ? p.labels : []);
+const checklistOf = (p) => (Array.isArray(p.checklist) ? p.checklist : []);
+const labelChip = (l, x = false) => `<span class="lbl" style="--lc:${labelColor(l)}">${esc(l)}${x ? `<button type="button" data-lblx="${esc(l)}" aria-label="Tirar etiqueta ${esc(l)}">×</button>` : ''}</span>`;
+/** Avatares da social media e do designer do post; quem está com o card agora ganha destaque. */
+function ownersHtml(p) {
+  const list = [['social', p.social_id], ['design', p.designer_id]].map(([r, id]) => [r, user(id)]).filter(([, u]) => u);
+  if (!list.length) return avatar(p.assignee_name, p.assignee_color, true);
+  return `<span class="owners">${list.map(([r, u]) => { const now = u.id === p.assignee_id && STAGE_OWNER[p.status] === r; return `<span class="ow${now ? ' now' : ''}" title="${esc(AREA_LABEL[r])}: ${esc(u.name)}${now ? ' · está com o card agora' : ''}">${avatar(u.name, u.color, true)}</span>`; }).join('')}</span>`;
+}
+const userOptions = (sel, area) => teamUsers().sort((a, b) => (b.area === area) - (a.area === area) || a.name.localeCompare(b.name))
+  .map((u) => `<option value="${u.id}" ${u.id === sel ? 'selected' : ''}>${esc(u.name)}${u.area ? ` · ${esc(AREA_LABEL[u.area])}` : ''}</option>`).join('');
 
 // ---------- Inicialização e rotas ----------
 function parseRoute() {
@@ -40,7 +53,7 @@ async function boot() {
   if (r.name === 'aprovar') return renderApproval(r.arg);
   try {
     const b = await api('GET', '/api/bootstrap');
-    Object.assign(S, { me: b.user, clients: b.clients, users: b.users, members: b.members || [], today: b.today || S.today });
+    Object.assign(S, { me: b.user, clients: b.clients, users: b.users, members: b.members || [], templates: b.templates || [], today: b.today || S.today });
     await loadPosts();
     route();
   } catch (e) {
@@ -549,22 +562,33 @@ function editorialView(c, posts) {
 }
 
 function postCard(p) {
-  const alerts = postAlerts(p, S.today).filter((a) => (a.tone !== 'ok' || p.status === 'publicado' || p.status === 'agendado') && !(isClient() && a.code === 'sem_responsavel'));
-  return `<article class="pcard" draggable="${!isClient()}" data-id="${p.id}" data-act="open" style="--cc:${esc(p.client_color)}">
+  const alerts = postAlerts(p, S.today).filter((a) => (a.tone !== 'ok' || p.status === 'publicado' || p.status === 'agendado') && !(isClient() && (a.code === 'sem_responsavel' || a.code.startsWith('design_'))));
+  const stalled = alerts.some((a) => a.code === 'aprovacao_parada');
+  const late = alerts.some((a) => a.code === 'design_atrasado');
+  const cl = checklistOf(p);
+  const done = cl.filter((x) => x.ok).length;
+  const labels = labelsOf(p);
+  return `<article class="pcard${stalled ? ' stalled' : ''}${late ? ' dlate' : ''}" data-id="${p.id}" data-pos="${Number(p.position) || 0}" data-act="open" style="--cc:${esc(p.client_color)}">
+    ${labels.length ? `<div class="lbls">${labels.map((l) => labelChip(l)).join('')}</div>` : ''}
     <div class="row"><span class="fmt">${esc(FORMAT_LABEL[p.format])}</span><span class="plat">${p.platforms.map((x) => icon(PLATFORM_ICON[x])).join('')}</span></div>
     ${mediaSrc(p) ? `<div class="pcard-art">${thumb(p)}</div>` : ''}
     <div class="title">${esc(p.title)}</div>
     ${S.route === 'cliente' && p.client_id !== S.clientId ? `<div class="row"><small class="sub-name"><i class="cdot" style="background:${esc(p.client_color)}"></i>${esc(p.client_name)}</small></div>` : ''}
     ${alerts.length ? `<div class="row">${alerts.slice(0, 2).map((a) => tag(a)).join('')}</div>` : ''}
-    <div class="meta">${icon('cal')}<span>${esc(fmtDT(p.publish_at))}</span><span class="sp"></span>${p.comment_count ? `<span>${icon('msg')}${p.comment_count}</span>` : ''}<button type="button" class="icon-btn sm" data-act="preview" data-id="${p.id}" title="Ver prévia" aria-label="Ver prévia">${icon('eye')}</button>${avatar(p.assignee_name, p.assignee_color, true)}</div>
+    <div class="meta"><span class="when">${icon('cal')}${esc(fmtDT(p.publish_at))}</span><span class="sp"></span>
+      ${cl.length && !isClient() ? `<span class="ck${done === cl.length ? ' full' : ''}" title="Checklist de entrega: ${done} de ${cl.length}">${icon('checkc')}${done}/${cl.length}</span>` : ''}
+      ${p.comment_count ? `<span>${icon('msg')}${p.comment_count}</span>` : ''}<button type="button" class="icon-btn sm" data-act="preview" data-id="${p.id}" title="Ver prévia" aria-label="Ver prévia">${icon('eye')}</button>${isClient() ? '' : ownersHtml(p)}</div>
   </article>`;
 }
+// Quem cuida de cada coluna (aparece embaixo do nome da etapa)
+const COL_OWNER = { ideia: 'Social media', briefing: 'Social media', design: 'Designer', aprovacao: 'Cliente aprova', agendado: 'Social media posta', publicado: '' };
+const byPosition = (a, b) => (Number(a.position) || 0) - (Number(b.position) || 0) || (a.publish_at || '9').localeCompare(b.publish_at || '9');
 function kanban(posts) {
-  return `<div class="board" id="board">${STATUSES.map((s) => {
-    const list = posts.filter((p) => p.status === s.id).sort((a, b) => (a.publish_at || '9').localeCompare(b.publish_at || '9'));
-    return `<section class="col" data-status="${s.id}"><div class="col-head"><i style="background:${STATUS_COLOR[s.id]}"></i>${s.label}<span class="n">${list.length}</span></div>
-      <div class="col-body">${list.map(postCard).join('')}${s.id === 'ideia' ? `<button class="btn ghost sm" data-act="new" data-client="${S.clientId}">${icon('plus')}Adicionar ideia</button>` : ''}${s.id === 'aprovacao' && isClient() && list.length ? `<a class="btn primary sm" href="#aprovacoes">${icon('checkc')}Aprovar</a>` : ''}</div></section>`;
-  }).join('')}</div>`;
+  return `<div class="board${isClient() ? '' : ' dnd'}" id="board">${STATUSES.map((s) => {
+    const list = posts.filter((p) => p.status === s.id).sort(byPosition);
+    return `<section class="col" data-status="${s.id}"><div class="col-head"><i style="background:${STATUS_COLOR[s.id]}"></i><span class="ch-t">${s.label}${isClient() ? (s.id === 'aprovacao' ? '<small>Você aprova</small>' : '') : COL_OWNER[s.id] ? `<small>${COL_OWNER[s.id]}</small>` : ''}</span><span class="n">${list.length}</span></div>
+      <div class="col-body">${list.map(postCard).join('')}${s.id === 'ideia' ? `<button class="btn ghost sm col-add" data-act="new" data-client="${S.clientId}">${icon('plus')}Adicionar ${isClient() ? 'ideia' : 'card'}</button>` : ''}${s.id === 'aprovacao' && isClient() && list.length ? `<a class="btn primary sm col-add" href="#aprovacoes">${icon('checkc')}Aprovar</a>` : ''}</div></section>`;
+  }).join('')}</div>${isClient() ? '' : '<p class="demo-note kb-tip">Arraste os cards entre as colunas e dentro delas. No celular, segure o card por um instante e arraste. Ao mudar de etapa, o card passa para quem cuida dela.</p>'}`;
 }
 function listView(posts) {
   const rows = [...posts].sort((a, b) => (a.publish_at || '9').localeCompare(b.publish_at || '9'));
@@ -623,7 +647,7 @@ function viewTeam() {
   if (!isAdmin()) return go('inicio');
   const cl = (uid) => S.members.filter((m) => m.user_id === uid).map((m) => client(m.client_id)?.name).filter(Boolean);
   const row = (u) => `<tr class="click" data-act="user" data-id="${u.id}" style="${u.active ? '' : 'opacity:.5'}"><td><span style="display:flex;gap:10px;align-items:center">${avatar(u.name, u.color)}<span><b>${esc(u.name)}</b><br><small class="demo-note">${esc(u.email)}${u.job_title ? ' · ' + esc(u.job_title) : ''}</small></span></span></td>
-      <td>${u.kind === 'cliente' ? '' : `<span class="role ${u.role}">${u.role === 'admin' ? 'Administrador' : 'Equipe'}</span>`}</td>
+      <td>${u.kind === 'cliente' ? '' : `<span class="role ${u.role}">${u.role === 'admin' ? 'Administrador' : 'Equipe'}</span>${u.area ? ` <span class="demo-note">${esc(AREA_LABEL[u.area])}</span>` : ''}`}</td>
       <td>${u.role === 'admin' ? '<span class="demo-note">Todos</span>' : esc(cl(u.id).join(', ') || '—')}</td></tr>`;
   const team = S.users.filter((u) => u.kind !== 'cliente');
   const clis = S.users.filter((u) => u.kind === 'cliente');
@@ -641,6 +665,7 @@ function userForm(u, preset = null) {
     <label class="f">Nome<input class="input" name="name" required value="${esc(u?.name)}"></label>
     <label class="f">E-mail<input class="input" name="email" type="email" required value="${esc(u?.email)}"></label>
     <label class="f">Função<input class="input" name="job_title" placeholder="Design, Social media…" value="${esc(u?.job_title)}"></label>
+    <label class="f">Área na produção<select class="input" name="area"><option value="">Gestão ou outra</option>${Object.entries(AREA_LABEL).map(([k, l]) => `<option value="${k}" ${u?.area === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label class="f">Tipo de acesso<select class="input" name="access"><option value="member">Equipe</option><option value="admin" ${u?.role === 'admin' ? 'selected' : ''}>Equipe · administrador</option><option value="cliente" ${isCli ? 'selected' : ''}>Cliente</option></select></label>
     <label class="f">${u ? 'Nova senha (opcional)' : 'Senha inicial'}<input class="input" name="password" type="password" minlength="8" ${u ? '' : 'required'} autocomplete="new-password"></label>
     <label class="f">Cor<input class="input" name="color" type="color" value="${esc(u?.color || '#532c79')}" style="padding:4px"></label>
@@ -648,7 +673,7 @@ function userForm(u, preset = null) {
     ${u && u.id !== S.me.id ? `<label class="toggles full"><label><input type="checkbox" name="active" ${u.active ? 'checked' : ''}>Acesso ativo</label></label>` : ''}</div>`,
     onSubmit: async (f) => {
       const acc = f.access.value;
-      const b = { name: f.name.value, email: f.email.value, job_title: f.job_title.value, role: acc === 'admin' ? 'admin' : 'member', kind: acc === 'cliente' ? 'cliente' : 'equipe', color: f.color.value,
+      const b = { name: f.name.value, email: f.email.value, job_title: f.job_title.value, role: acc === 'admin' ? 'admin' : 'member', kind: acc === 'cliente' ? 'cliente' : 'equipe', area: f.area.value || null, color: f.color.value,
         client_ids: [...f.querySelectorAll('[name=client_ids]:checked')].map((x) => x.value) };
       if (f.password.value) b.password = f.password.value;
       if (f.active) b.active = f.active.checked;
@@ -683,7 +708,7 @@ function clientForm(c, parentId) {
 }
 async function refresh() {
   const b = await api('GET', '/api/bootstrap');
-  Object.assign(S, { clients: b.clients, users: b.users, members: b.members || [] });
+  Object.assign(S, { clients: b.clients, users: b.users, members: b.members || [], templates: b.templates || S.templates });
   await loadPosts(); render();
 }
 
@@ -727,23 +752,77 @@ function newIdea(clientId) {
       S.posts.push(post); render(); toast('Ideia adicionada ao Brainstorm');
     } });
 }
+const templatesFor = (clientId) => S.templates.filter((t) => !t.client_id || t.client_id === clientId || t.client_id === client(clientId)?.parent_id);
 function newPost(clientId) {
   if (isClient()) return newIdea(clientId);
-  const opts = clientTree().map(({ c, sub }) => `<option value="${c.id}" ${c.id === clientId ? 'selected' : ''}>${sub ? '\u00a0\u00a0\u00a0↳ ' : ''}${esc(c.name)}</option>`).join('');
+  const opts = clientTree().map(({ c, sub }) => `<option value="${c.id}" ${c.id === clientId ? 'selected' : ''}>${sub ? '   ↳ ' : ''}${esc(c.name)}</option>`).join('');
+  const designers = teamUsers().filter((u) => u.area === 'design');
+  const mySocial = S.me.area !== 'design' ? S.me.id : '';
+  const tplOpts = (cid) => `<option value="">Sem modelo · card em branco</option>${templatesFor(cid).map((t) => `<option value="${t.id}">${esc(t.name)}${t.client_id ? '' : ' · todos os clientes'}</option>`).join('')}`;
   modal({ title: 'Novo post', wide: true, submit: 'Criar post', body: `<div class="fields">
-    <label class="f full">Título<input class="input" name="title" required placeholder="Ex.: Dica da semana"></label>
     <label class="f">Cliente<select class="input" name="client_id" required>${opts}</select></label>
+    <label class="f">Modelo<select class="input" name="tpl">${tplOpts(clientId || clientTree()[0]?.c.id)}</select></label>
+    <label class="f full">Título<input class="input" name="title" required placeholder="Ex.: Dica da semana"></label>
     <label class="f">Formato<select class="input" name="format">${FORMATS.map((f) => `<option value="${f.id}">${f.label}</option>`).join('')}</select></label>
-    <label class="f">Responsável<select class="input" name="assignee_id"><option value="">Sem responsável</option>${S.users.filter((u) => u.active).map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join('')}</select></label>
     <label class="f">Etapa inicial<select class="input" name="status">${STATUSES.slice(0, 4).map((s) => `<option value="${s.id}">${s.label}</option>`).join('')}</select></label>
+    <label class="f">Social media<select class="input" name="social_id"><option value="">Ninguém</option>${userOptions(mySocial, 'social')}</select></label>
+    <label class="f">Designer<select class="input" name="designer_id"><option value="">Ninguém</option>${userOptions(designers.length === 1 ? designers[0].id : '', 'design')}</select></label>
     <label class="f">Prazo da etapa<input class="input" name="due_at" type="date" value="${addDays(S.today, 2)}"></label>
+    <label class="f">Prazo de design<input class="input" name="design_due" type="date" value="${addDays(S.today, 4)}"></label>
     <label class="f">Publicação<input class="input" name="publish_at" type="datetime-local" value="${addDays(S.today, 7)}T10:00"></label>
     <div class="full toggles">${PLATFORMS.map((p) => `<label><input type="checkbox" name="platforms" value="${p.id}" ${p.id === 'instagram' ? 'checked' : ''}>${icon(PLATFORM_ICON[p.id])}${p.label}</label>`).join('')}</div></div>`,
+    onReady: (f) => {
+      f.client_id.addEventListener('change', () => { f.tpl.innerHTML = tplOpts(f.client_id.value); });
+      f.tpl.addEventListener('change', () => {
+        const t = S.templates.find((x) => x.id === f.tpl.value); if (!t) return;
+        if (t.data.title) f.title.value = t.data.title;
+        f.format.value = t.data.format || 'feed';
+        f.querySelectorAll('[name=platforms]').forEach((x) => { x.checked = (t.data.platforms || []).includes(x.value); });
+      });
+    },
     onSubmit: async (f) => {
-      const b = { title: f.title.value, client_id: f.client_id.value, format: f.format.value, assignee_id: f.assignee_id.value || null, status: f.status.value,
-        due_at: f.due_at.value || null, publish_at: f.publish_at.value || null, platforms: [...f.querySelectorAll('[name=platforms]:checked')].map((x) => x.value) };
+      const t = S.templates.find((x) => x.id === f.tpl.value)?.data;
+      const b = { title: f.title.value, client_id: f.client_id.value, format: f.format.value, status: f.status.value, social_id: f.social_id.value || null, designer_id: f.designer_id.value || null,
+        due_at: f.due_at.value || null, design_due: f.design_due.value || null, publish_at: f.publish_at.value || null, platforms: [...f.querySelectorAll('[name=platforms]:checked')].map((x) => x.value),
+        ...(t ? { caption: t.caption, briefing: t.briefing, labels: t.labels, checklist: t.checklist } : { checklist: defaultChecklist(f.format.value) }) };
       const { post } = await api('POST', '/api/posts', b);
       S.posts.push(post); render(); toast('Post criado'); openPost(post.id);
+    } });
+}
+
+// ---------- Briefing, marca e modelos ----------
+const BRIEF_KEYS = ['objetivo', 'publico', 'mensagem', 'texto_arte', 'cta', 'referencias', 'links'];
+const readBrief = (f) => Object.fromEntries(BRIEF_KEYS.map((k) => [k, f['b_' + k]?.value || '']));
+const edOf = (c) => (c && (typeof c.editorial === 'string' ? JSON.parse(c.editorial || '{}') : c.editorial)) || {};
+const brandOf = (c) => (c && (typeof c.brand === 'string' ? JSON.parse(c.brand || '{}') : c.brand)) || {};
+/** Links clicáveis das referências e arquivos do briefing. */
+function linkList(text) {
+  const urls = [...new Set(String(text || '').match(/https?:\/\/[^\s<>"']+/g) || [])];
+  return urls.length ? `<div class="full links">${urls.map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener">${icon('link')}${esc(u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 48))}</a>`).join('')}</div>` : '';
+}
+/** Resumo da marca do cliente dentro do briefing (cores e fontes), para o designer não precisar procurar. */
+function brandMini(c) {
+  const b = brandOf(c); const ed = edOf(c);
+  if (!b.cores?.length && !b.fontes?.length && !ed.tom) return '';
+  return `<div class="full brand-mini"><small>Marca de ${esc(c.name)}</small>
+    ${b.cores?.length ? `<div class="sw-row">${b.cores.map((x) => `<span class="sw" style="background:${esc(x.hex)}" title="${esc(x.nome)} ${esc(x.hex)}"></span>`).join('')}</div>` : ''}
+    ${b.fontes?.length ? `<span>${b.fontes.map((x) => `${x.uso ? esc(x.uso) + ': ' : ''}<b>${esc(x.nome)}</b>`).join(' · ')}</span>` : ''}
+    ${ed.tom ? `<span class="demo-note">Tom de voz: ${esc(ed.tom)}</span>` : ''}</div>`;
+}
+/** Briefing em texto corrido, para mandar ao designer pelo WhatsApp. */
+function briefText(p, b, check) {
+  const fmt = `${FORMAT_LABEL[p.format]} · ${p.platforms.map((x) => PLATFORMS.find((y) => y.id === x)?.label).join(', ')}`;
+  const line = (k, v) => (v ? `${k}: ${v}\n` : '');
+  return `BRIEFING · ${p.client_name}\n${p.title}\n\n${line('Formato', fmt)}${line('Publicação', p.publish_at ? fmtDT(p.publish_at) : '')}${line('Prazo do design', p.design_due ? fmtShort(p.design_due) : '')}${line('Objetivo', b.objetivo)}${line('Público', b.publico)}${line('Mensagem', b.mensagem)}${line('Texto da arte', b.texto_arte)}${line('Chamada para ação', b.cta)}${p.caption ? `\nCopy:\n${p.caption}\n` : ''}${b.referencias ? `\nReferências:\n${b.referencias}\n` : ''}${b.links ? `\nArquivos:\n${b.links}\n` : ''}${check.length ? `\nChecklist de entrega:\n${check.map((x) => `${x.ok ? '[x]' : '[ ]'} ${x.t}`).join('\n')}\n` : ''}`;
+}
+function saveTemplate(p, briefing, labels, check) {
+  modal({ title: 'Salvar como modelo', submit: 'Salvar modelo', body: `<p class="demo-note" style="margin:0">Guarda formato, redes, copy, briefing, etiquetas e checklist para criar posts recorrentes em um clique.</p>
+    <label class="f">Nome do modelo<input class="input" name="name" required value="${esc(p.title)}"></label>
+    <label class="f">Vale para<select class="input" name="scope"><option value="${esc(p.client_id)}">Só ${esc(p.client_name)}</option><option value="">Todos os clientes</option></select></label>`,
+    onSubmit: async (f) => {
+      const { template } = await api('POST', '/api/templates', { name: f.name.value, client_id: f.scope.value || null,
+        data: { title: p.title, format: p.format, platforms: p.platforms, caption: p.caption, briefing, labels, checklist: check.map((x) => ({ t: x.t, ok: false })) } });
+      S.templates.push(template); toast('Modelo salvo');
     } });
 }
 
@@ -756,6 +835,12 @@ async function openPost(id) {
   const alerts = postAlerts(p, S.today);
   const top = alerts[0];
   const idx = STATUSES.findIndex((s) => s.id === p.status);
+  let labels = [...labelsOf(p)];
+  let check = checklistOf(p).map((x) => ({ ...x }));
+  const cli = client(p.client_id);
+  const now = user(p.assignee_id);
+  const nextSt = STATUSES[idx + 1];
+  const nextOwner = nextSt && STAGE_OWNER[nextSt.id] !== STAGE_OWNER[p.status] && p.status !== 'design' ? user(ownerFor(p, nextSt.id)) : null;
   const ov = document.createElement('div');
   ov.className = 'overlay';
   ov.innerHTML = `<aside class="drawer" role="dialog" aria-label="${esc(p.title)}">
@@ -763,22 +848,34 @@ async function openPost(id) {
       <button class="icon-btn" data-close aria-label="Fechar">${icon('x')}</button></header>
     <form class="body" id="pf">
       ${top ? `<div class="attn ${top.tone}"><div class="tags">${alerts.map((a) => tag(a)).join('')}</div>${top.actions.filter((a) => a !== 'abrir').length ? `<div class="quick">${top.actions.filter((a) => a !== 'abrir').map((a) => ACTION_BTN[a](p)).join('')}</div>` : ''}</div>` : ''}
-      <div><label class="f" style="margin-bottom:6px">Etapa</label><div class="flow">${STATUSES.map((s, i) => `<button type="button" class="${i < idx ? 'done' : i === idx ? 'on' : ''}" data-flow="${s.id}">${s.label}</button>`).join('')}</div></div>
+      <div><label class="f" style="margin-bottom:6px">Etapa</label><div class="flow">${STATUSES.map((s, i) => `<button type="button" class="${i < idx ? 'done' : i === idx ? 'on' : ''}" data-flow="${s.id}">${s.label}</button>`).join('')}</div>
+        <p class="who-now">${now ? `${avatar(now.name, now.color, true)}<span>Agora com <b>${esc(now.name)}</b>${STAGE_OWNER[p.status] ? ` · ${esc(AREA_LABEL[STAGE_OWNER[p.status]])}` : ''}</span>` : `<span>${icon('alert')}Ninguém cuida desta etapa ainda. Escolha a social media e o designer abaixo.</span>`}${nextOwner ? `<span class="demo-note">Na próxima etapa vai para ${esc(nextOwner.name.split(' ')[0])}</span>` : ''}</p></div>
       <div class="fields">
         <label class="f full">Título<input class="input" name="title" value="${esc(p.title)}" required></label>
-        <label class="f">Responsável<select class="input" name="assignee_id"><option value="">Sem responsável</option>${S.users.filter((u) => u.active).map((u) => `<option value="${u.id}" ${u.id === p.assignee_id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></label>
+        <label class="f">Social media<select class="input" name="social_id"><option value="">Ninguém</option>${userOptions(p.social_id, 'social')}</select></label>
+        <label class="f">Designer<select class="input" name="designer_id"><option value="">Ninguém</option>${userOptions(p.designer_id, 'design')}</select></label>
         <label class="f">Formato<select class="input" name="format">${FORMATS.map((f) => `<option value="${f.id}" ${f.id === p.format ? 'selected' : ''}>${f.label}</option>`).join('')}</select></label>
         <label class="f">Prazo da etapa<input class="input" name="due_at" type="date" value="${esc(p.due_at || '')}"></label>
         <label class="f">Publicação<input class="input" name="publish_at" type="datetime-local" value="${esc(p.publish_at || '')}"></label>
         <div class="full toggles">${PLATFORMS.map((x) => `<label><input type="checkbox" name="platforms" value="${x.id}" ${p.platforms.includes(x.id) ? 'checked' : ''}>${icon(PLATFORM_ICON[x.id])}${x.label}</label>`).join('')}</div>
-        <label class="f full">Legenda<textarea class="input" name="caption" style="min-height:120px">${esc(p.caption || '')}</textarea></label>
+        <div class="f full"><span>Etiquetas</span><div class="lbl-edit" data-lbls>${labels.map((l) => labelChip(l, true)).join('')}<input class="input" data-lblin list="lbl-sugg" placeholder="Adicionar etiqueta"></div>
+          <datalist id="lbl-sugg">${[...new Set([...LABEL_SUGGESTIONS, ...(edOf(cli).pilares || [])])].map((l) => `<option value="${esc(l)}">`).join('')}</datalist></div>
+        <label class="f full">Legenda (copy)<textarea class="input" name="caption" style="min-height:120px">${esc(p.caption || '')}</textarea></label>
       </div>
-      <details class="box"${p.status === 'briefing' ? ' open' : ''}><summary>Briefing</summary><div class="fields">
-        <label class="f">Objetivo<input class="input" name="b_objetivo" value="${esc(brief.objetivo)}"></label>
+      <details class="box brief"${['ideia', 'briefing', 'design'].includes(p.status) ? ' open' : ''}><summary>${icon('brief')}Briefing para o design<button type="button" class="btn ghost sm" data-copybrief>${icon('link')}Copiar briefing</button></summary>
+        <p class="demo-note" style="margin:0 0 10px">Tudo o que o designer precisa para criar a arte sem perguntar. Formato, rede e copy vêm dos campos acima.</p>
+        <div class="fields">
+        <label class="f">Objetivo<input class="input" name="b_objetivo" value="${esc(brief.objetivo)}" placeholder="Ex.: vender o blend de Natal"></label>
         <label class="f">Público<input class="input" name="b_publico" value="${esc(brief.publico)}"></label>
         <label class="f full">Mensagem principal<textarea class="input" name="b_mensagem">${esc(brief.mensagem)}</textarea></label>
+        <label class="f full">Texto da arte<textarea class="input" name="b_texto_arte" placeholder="O que vai escrito na imagem, tela por tela">${esc(brief.texto_arte)}</textarea></label>
         <label class="f">Chamada para ação<input class="input" name="b_cta" value="${esc(brief.cta)}"></label>
-        <label class="f">Referências<input class="input" name="b_referencias" placeholder="Links" value="${esc(brief.referencias)}"></label></div></details>
+        <label class="f">Prazo de design<input class="input" name="design_due" type="date" value="${esc(p.design_due || '')}"></label>
+        <label class="f full">Referências<textarea class="input" name="b_referencias" placeholder="Links de inspiração, um por linha">${esc(brief.referencias)}</textarea></label>
+        <label class="f full">Links de arquivos<textarea class="input" name="b_links" placeholder="Fotos, vídeos e pastas do Drive, um por linha">${esc(brief.links)}</textarea></label>
+        ${linkList([brief.referencias, brief.links].join('\n'))}
+        ${brandMini(cli)}
+        <div class="f full"><span>Checklist de entrega</span><div class="checklist" data-check></div></div></div></details>
       <div><label class="f" style="margin-bottom:8px">Artes e versões</label><div class="art">
         ${assets.map((a, i) => `<div class="v">${a.url || (!DEMO && a.content_type?.startsWith('image/')) ? `<img src="${esc(a.url || '/api/assets/' + a.id)}" alt="" style="aspect-ratio:4/5;object-fit:cover;width:100%">` : `<div class="ph" style="background:${esc(p.client_color)}">v${a.version}</div>`}<div><span>v${a.version}${i === 0 ? ' · atual' : ''}</span><span>${esc(fmtShort(a.created_at))}</span></div></div>`).join('')}
         <label class="up">${icon('img')}<span>Enviar ${assets.length ? 'nova versão' : 'arte'}</span><input type="file" accept="image/*,video/*,application/pdf" hidden data-upload></label></div></div>
@@ -786,16 +883,41 @@ async function openPost(id) {
         ${comments.map((m) => `<div class="msg ${m.kind}">${avatar(m.author_name, user(m.user_id)?.color || p.client_color, true)}<div class="bubble"><small>${esc(m.author_name)} · ${esc(ago(m.created_at))}${m.kind === 'approved' ? ' · aprovou' : m.kind === 'changes' ? ' · pediu ajustes' : ''}</small>${esc(m.body)}</div></div>`).join('') || '<p class="demo-note" style="margin:0">Nenhum comentário ainda.</p>'}
         <div style="display:flex;gap:8px"><input class="input" id="newc" placeholder="Escreva um comentário"><button type="button" class="btn soft" data-comment>${icon('send')}Enviar</button></div></div></div>
     </form>
-    <footer><button type="button" class="btn ghost" data-del style="margin-right:auto;color:var(--danger)">${icon('trash')}Excluir</button><button type="button" class="btn soft" data-act="preview" data-id="${p.id}">${icon('eye')}Ver prévia</button><button type="button" class="btn line" data-close>Fechar</button><button class="btn primary" form="pf">Salvar alterações</button></footer>
+    <footer><button type="button" class="btn ghost" data-del style="margin-right:auto;color:var(--danger)">${icon('trash')}Excluir</button><button type="button" class="btn ghost" data-savetpl title="Salvar como modelo para posts recorrentes">${icon('repeat')}Virar modelo</button><button type="button" class="btn soft" data-act="preview" data-id="${p.id}">${icon('eye')}Ver prévia</button><button type="button" class="btn line" data-close>Fechar</button><button class="btn primary" form="pf">Salvar alterações</button></footer>
   </aside>`;
   const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = (e) => e.key === 'Escape' && !document.querySelectorAll('.overlay')[1] && close();
   document.addEventListener('keydown', onKey);
+  // Checklist: marcar um item salva na hora
+  const drawCheck = () => {
+    const done = check.filter((x) => x.ok).length;
+    ov.querySelector('[data-check]').innerHTML = `${check.length ? `<div class="ck-bar"><i style="width:${(done / check.length) * 100}%"></i></div><span class="demo-note">${done} de ${check.length} itens</span>` : ''}
+      ${check.map((x, i) => `<label class="ck-item${x.ok ? ' ok' : ''}"><input type="checkbox" data-ck="${i}" ${x.ok ? 'checked' : ''}><span>${esc(x.t)}</span><button type="button" class="icon-btn sm" data-ckx="${i}" aria-label="Tirar item">${icon('x')}</button></label>`).join('')}
+      <div class="ck-add"><input class="input" data-ckin placeholder="Novo item do checklist">${check.length ? '' : `<button type="button" class="btn soft sm" data-ckdef>Usar checklist padrão de ${esc(FORMAT_LABEL[p.format])}</button>`}</div>`;
+  };
+  const saveCheck = async () => { drawCheck(); try { await patchPost(p.id, { checklist: check }); } catch (err) { toast(err.message); } };
+  const drawLabels = () => { const box = ov.querySelector('[data-lbls]'); box.querySelectorAll('.lbl').forEach((x) => x.remove()); box.insertAdjacentHTML('afterbegin', labels.map((l) => labelChip(l, true)).join('')); };
+  const addLabel = (inp) => { const v = inp.value.replace(/,/g, '').trim(); if (v && !labels.includes(v) && labels.length < 8) labels.push(v); inp.value = ''; drawLabels(); };
+  drawCheck();
+  ov.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ',') return;
+    if (e.target.matches('[data-lblin]')) { e.preventDefault(); addLabel(e.target); }
+    else if (e.target.matches('[data-ckin]') && e.key === 'Enter') { e.preventDefault(); const v = e.target.value.trim(); if (v) { check.push({ t: v, ok: false }); saveCheck().then(() => ov.querySelector('[data-ckin]')?.focus()); } }
+  });
+  ov.addEventListener('change', (e) => {
+    if (e.target.matches('[data-lblin]')) addLabel(e.target);
+    if (e.target.matches('[data-ck]')) { check[+e.target.dataset.ck].ok = e.target.checked; saveCheck(); }
+  });
   ov.addEventListener('click', async (e) => {
     const t = e.target;
     if (t === ov || t.closest('[data-close]')) return close();
+    if (t.closest('[data-lblx]')) { labels = labels.filter((l) => l !== t.closest('[data-lblx]').dataset.lblx); return drawLabels(); }
+    if (t.closest('[data-ckx]')) { check.splice(+t.closest('[data-ckx]').dataset.ckx, 1); return saveCheck(); }
+    if (t.closest('[data-ckdef]')) { check = defaultChecklist(ov.querySelector('[name=format]').value); return saveCheck(); }
+    if (t.closest('[data-copybrief]')) { e.preventDefault(); return copyText(briefText(p, readBrief(ov.querySelector('#pf')), check)); }
+    if (t.closest('[data-savetpl]')) return saveTemplate(p, readBrief(ov.querySelector('#pf')), labels, check);
     const flow = t.closest('[data-flow]');
-    if (flow && flow.dataset.flow !== p.status) { await patchPost(p.id, { status: flow.dataset.flow }); toast(`Movido para ${STATUS_LABEL[flow.dataset.flow]}`); return openPost(p.id); }
+    if (flow && flow.dataset.flow !== p.status) { const np = await patchPost(p.id, { status: flow.dataset.flow }); toast(`Movido para ${STATUS_LABEL[flow.dataset.flow]}${np.assignee_name ? ` · agora com ${np.assignee_name.split(' ')[0]}` : ''}`); return openPost(p.id); }
     if (t.closest('[data-comment]')) {
       const inp = ov.querySelector('#newc'); if (!inp.value.trim()) return;
       await api('POST', `/api/posts/${p.id}/comments`, { body: inp.value.trim() });
@@ -815,10 +937,11 @@ async function openPost(id) {
   ov.querySelector('#pf').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = e.target;
-    const body = { title: f.title.value, assignee_id: f.assignee_id.value || null, format: f.format.value, due_at: f.due_at.value || null, publish_at: f.publish_at.value || null,
-      caption: f.caption.value, platforms: [...f.querySelectorAll('[name=platforms]:checked')].map((x) => x.value),
-      briefing: Object.fromEntries(['objetivo', 'publico', 'mensagem', 'cta', 'referencias'].map((k) => [k, f['b_' + k].value])) };
-    try { await patchPost(p.id, body); close(); toast('Alterações salvas'); } catch (err) { toast(err.message); }
+    const lin = f.querySelector('[data-lblin]'); if (lin.value.trim()) addLabel(lin);
+    const body = { title: f.title.value, social_id: f.social_id.value || null, designer_id: f.designer_id.value || null, format: f.format.value, due_at: f.due_at.value || null,
+      publish_at: f.publish_at.value || null, design_due: f.design_due.value || null, labels, checklist: check,
+      caption: f.caption.value, platforms: [...f.querySelectorAll('[name=platforms]:checked')].map((x) => x.value), briefing: readBrief(f) };
+    try { const np = await patchPost(p.id, body); close(); toast(np.assignee_id !== p.assignee_id && np.assignee_name ? `Alterações salvas · agora com ${np.assignee_name.split(' ')[0]}` : 'Alterações salvas'); } catch (err) { toast(err.message); }
   });
   document.body.append(ov);
 }
@@ -997,17 +1120,80 @@ document.addEventListener('click', (e) => {
   else if (el.dataset.act === 'preview') showPreview(post.id);
 });
 
-// Arrastar e soltar no Kanban
-root.addEventListener('dragstart', (e) => { if (isClient()) return; const c = e.target.closest?.('.pcard'); if (c) { e.dataTransfer.setData('text/plain', c.dataset.id); c.classList.add('dragging'); } });
-root.addEventListener('dragend', (e) => e.target.closest?.('.pcard')?.classList.remove('dragging'));
-root.addEventListener('dragover', (e) => { const col = e.target.closest?.('.col'); if (col) { e.preventDefault(); document.querySelectorAll('.col.drop').forEach((x) => x !== col && x.classList.remove('drop')); col.classList.add('drop'); } });
-root.addEventListener('dragleave', (e) => { const col = e.target.closest?.('.col'); if (col && !col.contains(e.relatedTarget)) col.classList.remove('drop'); });
-root.addEventListener('drop', async (e) => {
-  const col = e.target.closest?.('.col'); if (!col || isClient()) return;
-  e.preventDefault(); col.classList.remove('drop');
-  const id = e.dataTransfer.getData('text/plain'); const p = S.posts.find((x) => x.id === id);
-  if (p && p.status !== col.dataset.status) { await patchPost(id, { status: col.dataset.status }); toast(`Movido para ${STATUS_LABEL[col.dataset.status]}`); }
+// Arrastar e soltar no Kanban (mouse e toque). O próprio card vira o marcador de onde ele vai cair.
+let drag = null;
+let swallowClick = false;
+function dragStart() {
+  const d = drag;
+  d.on = true;
+  const r = d.card.getBoundingClientRect();
+  d.dx = d.x - r.left; d.dy = d.y - r.top;
+  d.ghost = d.card.cloneNode(true);
+  d.ghost.classList.add('drag-ghost'); d.ghost.style.width = `${r.width}px`;
+  document.body.append(d.ghost);
+  d.card.classList.add('dragging');
+  document.body.classList.add('is-dragging');
+  navigator.vibrate?.(8);
+  dragMove(d.x, d.y);
+}
+function dragMove(x, y) {
+  const d = drag;
+  d.x = x; d.y = y;
+  d.ghost.style.transform = `translate(${x - d.dx}px, ${y - d.dy}px) rotate(2deg)`;
+  const board = document.getElementById('board');
+  if (board) { const b = board.getBoundingClientRect(); if (x < b.left + 50) board.scrollLeft -= 14; else if (x > b.right - 50) board.scrollLeft += 14; }
+  if (y < 60) window.scrollBy(0, -12); else if (y > innerHeight - 60) window.scrollBy(0, 12);
+  const col = document.elementFromPoint(x, y)?.closest('.board .col');
+  document.querySelectorAll('.col.drop').forEach((c) => c !== col && c.classList.remove('drop'));
+  if (!col) return;
+  col.classList.add('drop');
+  const body = col.querySelector('.col-body');
+  const before = [...body.querySelectorAll('.pcard')].find((c) => c !== d.card && y < c.getBoundingClientRect().top + c.offsetHeight / 2);
+  const anchor = before || body.querySelector('.col-add');
+  if (anchor ? d.card.nextElementSibling !== anchor || d.card.parentElement !== body : d.card.parentElement !== body || d.card.nextElementSibling) body.insertBefore(d.card, anchor || null);
+}
+async function dragEnd(cancel) {
+  const d = drag; drag = null;
+  clearTimeout(d?.timer);
+  if (!d?.on) return;
+  swallowClick = true; setTimeout(() => { swallowClick = false; }, 50);
+  d.ghost.remove(); d.card.classList.remove('dragging'); document.body.classList.remove('is-dragging');
+  document.querySelectorAll('.col.drop').forEach((c) => c.classList.remove('drop'));
+  const col = d.card.closest('.col');
+  const p = S.posts.find((x) => x.id === d.id);
+  if (cancel || !col || !p) return render();
+  const pos = (el) => (el?.classList.contains('pcard') ? Number(el.dataset.pos) : null);
+  const prev = pos(d.card.previousElementSibling); const next = pos(d.card.nextElementSibling);
+  const position = prev !== null && next !== null ? (prev + next) / 2 : prev !== null ? prev + 1 : next !== null ? next - 1 : 0;
+  const status = col.dataset.status;
+  if (status === p.status && position === Number(p.position)) return render();
+  try {
+    const np = await patchPost(p.id, status !== p.status ? { status, position } : { position });
+    if (status !== p.status) toast(`Movido para ${STATUS_LABEL[status]}${np.assignee_name ? ` · agora com ${np.assignee_name.split(' ')[0]}` : ''}`);
+  } catch (err) { toast(err.message); render(); }
+}
+root.addEventListener('pointerdown', (e) => {
+  if (isClient() || e.button !== 0 || drag) return;
+  const card = e.target.closest('.board .pcard');
+  if (!card || e.target.closest('button,a,input,select,textarea')) return;
+  drag = { card, id: card.dataset.id, x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse', on: false };
+  // No toque, segurar um instante inicia o arrasto (assim o dedo ainda rola a tela normalmente)
+  if (drag.touch) drag.timer = setTimeout(() => drag && !drag.on && dragStart(), 260);
 });
+document.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  if (drag.on) return dragMove(e.clientX, e.clientY);
+  const far = Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6;
+  if (far && drag.touch) { clearTimeout(drag.timer); drag = null; return; }
+  if (far) { drag.x = e.clientX; drag.y = e.clientY; dragStart(); }
+});
+document.addEventListener('pointerup', () => drag && dragEnd(false));
+document.addEventListener('pointercancel', () => drag && (drag.on ? dragEnd(true) : (clearTimeout(drag.timer), (drag = null))));
+document.addEventListener('touchmove', (e) => { if (drag?.on) { e.preventDefault(); const t = e.touches[0]; if (t) dragMove(t.clientX, t.clientY); } }, { passive: false });
+document.addEventListener('touchend', () => drag?.on && dragEnd(false));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drag?.on) dragEnd(true); });
+root.addEventListener('contextmenu', (e) => { if (drag || e.target.closest('.board.dnd .pcard')) e.preventDefault(); });
+root.addEventListener('click', (e) => { if (swallowClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 
 // ---------- Página pública de aprovação ----------
 function artPreview(p, token, color) {

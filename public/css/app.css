@@ -535,3 +535,52 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--surface-2)}
 .pv-li-actions{display:flex;justify-content:space-around;border-top:1px solid #e8e8e8;padding:6px 4px;color:#555;font-weight:600;font-size:13px}
 .pv-li-actions span{display:flex;align-items:center;gap:6px;padding:6px}
 .pv-li-actions svg{width:18px;height:18px}
+
+/* Kanban estilo Trello: etiquetas, donos, checklist, arrastar e soltar */
+.col-head .ch-t{display:flex;flex-direction:column;line-height:1.2}
+.col-head .ch-t small{font-weight:500;font-size:12px;color:var(--muted)}
+.lbls{display:flex;flex-wrap:wrap;gap:4px}
+.lbl{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:6px;background:var(--lc);color:#fff;font-size:12px;font-weight:650;line-height:1.5;max-width:100%}
+.lbl button{border:0;background:none;color:inherit;cursor:pointer;padding:0 0 0 2px;font-size:15px;line-height:1;opacity:.85}
+.pcard .ck{display:inline-flex;align-items:center;gap:3px;font-size:12px;font-weight:600}
+.pcard .ck svg.i{width:15px;height:15px}
+.pcard .ck.full{color:var(--ok)}
+.owners{display:inline-flex;align-items:center;margin-left:auto}
+.owners .ow{margin-left:-6px;border-radius:50%;box-shadow:0 0 0 2px var(--surface);display:inline-flex;opacity:.55}
+.owners .ow:first-child{margin-left:0}
+.owners .ow.now{opacity:1;box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--orange);z-index:1}
+.pcard.stalled{border-color:var(--orange);box-shadow:0 0 0 3px var(--orange-soft);background:linear-gradient(var(--orange-soft),var(--surface) 60%)}
+.pcard.dlate{border-color:color-mix(in srgb,var(--danger) 45%,var(--line))}
+.board.dnd .pcard{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.pcard.dragging{opacity:.35;outline:2px dashed var(--purple);outline-offset:-2px}
+.drag-ghost{position:fixed;left:0;top:0;z-index:100;pointer-events:none;box-shadow:0 18px 40px rgba(31,24,40,.25);opacity:.95;margin:0}
+body.is-dragging,body.is-dragging *{cursor:grabbing!important}
+.kb-tip{margin:4px 0 0}
+/* Gaveta: dono atual, etiquetas, briefing e checklist */
+.who-now{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 0;font-size:14px}
+.who-now>span{display:inline-flex;align-items:center;gap:6px}
+.lbl-edit{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.lbl-edit .input{flex:1;min-width:160px;padding:6px 10px}
+.box.brief>summary{display:flex;align-items:center;gap:8px;font-weight:700}
+.box.brief>summary .btn{margin-left:auto}
+.links{display:flex;flex-wrap:wrap;gap:6px}
+.links a{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:8px;background:var(--purple-soft);font-size:13px;text-decoration:none;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.brand-mini{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line);font-size:14px}
+.brand-mini small{color:var(--muted);font-weight:600}
+.sw-row{display:flex;gap:6px;flex-wrap:wrap}
+.sw{width:26px;height:26px;border-radius:7px;border:1px solid var(--line);display:inline-block}
+.checklist{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.ck-bar{height:6px;border-radius:3px;background:var(--neutral-soft);overflow:hidden}
+.ck-bar i{display:block;height:100%;background:var(--ok);transition:width .2s}
+.ck-item{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:8px;cursor:pointer}
+.ck-item:hover{background:var(--surface-2)}
+.ck-item input{width:18px;height:18px;accent-color:var(--ok);flex:none}
+.ck-item span{flex:1}
+.ck-item.ok span{text-decoration:line-through;color:var(--muted)}
+.ck-item .icon-btn{opacity:0}.ck-item:hover .icon-btn,.ck-item .icon-btn:focus{opacity:1}
+.ck-add{display:flex;gap:8px;flex-wrap:wrap}
+.ck-add .input{flex:1;min-width:180px}
+@media (hover:none){.ck-item .icon-btn{opacity:1}}
+.pcard .meta{flex-wrap:wrap;row-gap:6px}
+.pcard .meta .when{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.pcard .meta>span:not(.sp):not(.when){display:inline-flex;align-items:center;gap:3px}

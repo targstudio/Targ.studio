@@ -13,6 +13,40 @@ export const STATUSES = [
 ];
 export const STATUS_LABEL = Object.fromEntries(STATUSES.map((s) => [s.id, s.label]));
 
+// Quem cuida do card em cada etapa: a social media em quase tudo, o designer na etapa Design.
+// O responsável atual (assignee_id) muda sozinho para o dono da nova etapa quando o card avança.
+export const STAGE_OWNER = { ideia: 'social', briefing: 'social', design: 'design', aprovacao: 'social', agendado: 'social', publicado: 'social' };
+export const AREA_LABEL = { social: 'Social media', design: 'Designer' };
+/** Id do dono do post numa etapa (ou null se ninguém foi definido para aquela função). */
+export function ownerFor(post, status = post.status) {
+  return (STAGE_OWNER[status] === 'design' ? post.designer_id : post.social_id) || null;
+}
+
+/** Checklist de entrega padrão para o design, conforme o formato. */
+export function defaultChecklist(format) {
+  const base = ['Tamanho certo para o formato', 'Logo e cores da marca', 'Texto da arte revisado', 'Arquivo final anexado no card'];
+  const extra = { carrossel: ['Capa chamativa e sequência das telas'], reels: ['Capa do reels', 'Legendas no vídeo'], stories: ['Área segura do stories'], artigo: ['Imagem de capa do artigo'] }[format] || [];
+  return [...base.slice(0, 2), ...extra, ...base.slice(2)].map((t) => ({ t, ok: false }));
+}
+
+// Etiquetas coloridas (estilo Trello). Algumas têm cor fixa; as demais ganham uma cor estável pelo nome.
+export const LABEL_SUGGESTIONS = ['Urgente', 'Campanha', 'Data comemorativa', 'Promoção', 'Institucional', 'Recorrente'];
+const LABEL_FIXED = { urgente: '#d64545', campanha: '#532c79', 'data comemorativa': '#cd8737', 'promoção': '#2f9e5b', institucional: '#2a63c4', recorrente: '#6c6478' };
+const LABEL_PALETTE = ['#2f8f83', '#b83f73', '#7a55a3', '#c9822b', '#3f7fbf', '#8a6d3b', '#4f8a3a', '#a5532a'];
+export function labelColor(name) {
+  const k = String(name || '').trim().toLowerCase();
+  if (LABEL_FIXED[k]) return LABEL_FIXED[k];
+  let h = 0; for (const ch of k) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return LABEL_PALETTE[h % LABEL_PALETTE.length];
+}
+
+/** Data que importa para quem está com o card agora: entrega do design, postagem ou prazo da etapa. */
+export function taskDate(post) {
+  if (post.status === 'design' && post.design_due) return post.design_due;
+  if (post.status === 'agendado' || post.status === 'publicado') return post.publish_at ? post.publish_at.slice(0, 10) : null;
+  return post.due_at || null;
+}
+
 export const PLATFORMS = [
   { id: 'instagram', label: 'Instagram' },
   { id: 'linkedin', label: 'LinkedIn' },
@@ -35,6 +69,9 @@ export const ALERT_TYPES = {
   publica_hoje: { tone: 'danger', priority: 1, actions: ['cobrar', 'abrir'] },
   postar_hoje: { tone: 'warn', priority: 1, actions: ['publicado', 'reagendar'] },
   atrasado: { tone: 'danger', priority: 2, actions: ['abrir', 'reagendar'] },
+  design_atrasado: { tone: 'danger', priority: 2, actions: ['abrir', 'reagendar'] },
+  design_hoje: { tone: 'warn', priority: 4, actions: ['abrir'] },
+  design_amanha: { tone: 'info', priority: 6, actions: ['abrir'] },
   aprovacao_parada: { tone: 'warn', priority: 3, actions: ['cobrar', 'abrir'] },
   vence_hoje: { tone: 'warn', priority: 4, actions: ['abrir'] },
   aguardando_aprovacao: { tone: 'wait', priority: 5, actions: ['cobrar'] },
@@ -47,10 +84,10 @@ export const ALERT_TYPES = {
 
 // Filtros exibidos no calendário (agrupam etiquetas parecidas).
 export const ALERT_FILTERS = [
-  { id: 'atrasados', label: 'Atrasados', codes: ['publicacao_atrasada', 'atrasado'], tone: 'danger' },
-  { id: 'hoje', label: 'Vence hoje', codes: ['vence_hoje', 'publica_hoje', 'postar_hoje'], tone: 'warn' },
+  { id: 'atrasados', label: 'Atrasados', codes: ['publicacao_atrasada', 'atrasado', 'design_atrasado'], tone: 'danger' },
+  { id: 'hoje', label: 'Vence hoje', codes: ['vence_hoje', 'publica_hoje', 'postar_hoje', 'design_hoje'], tone: 'warn' },
   { id: 'aprovacao', label: 'Aguardando aprovação', codes: ['aguardando_aprovacao', 'aprovacao_parada'], tone: 'wait' },
-  { id: 'amanha', label: 'Vence amanhã', codes: ['vence_amanha', 'postar_amanha'], tone: 'info' },
+  { id: 'amanha', label: 'Vence amanhã', codes: ['vence_amanha', 'postar_amanha', 'design_amanha'], tone: 'info' },
   { id: 'ok', label: 'Aprovados e postados', codes: ['agendado', 'publicado'], tone: 'ok' },
 ];
 
@@ -90,7 +127,15 @@ export function postAlerts(post, today) {
     if (d < 0) out.push(make('publicacao_atrasada', `Publicação atrasada ${plural(-d, 'dia', 'dias')}`, { days: -d }));
     else if (d === 0) out.push(make('publica_hoje', 'Publica hoje · sem aprovação'));
   }
-  if (post.due_at) {
+  // Prazo de entrega do design: vale até a arte sair do Design. Na etapa Design ele substitui o prazo da etapa.
+  const designOpen = ['ideia', 'briefing', 'design'].includes(st) && post.design_due;
+  if (designOpen) {
+    const d = dayDiff(today, post.design_due);
+    if (d < 0) out.push(make('design_atrasado', `Design atrasado ${plural(-d, 'dia', 'dias')}`, { days: -d }));
+    else if (d === 0) out.push(make('design_hoje', 'Design vence hoje'));
+    else if (d === 1 && st === 'design') out.push(make('design_amanha', 'Design vence amanhã'));
+  }
+  if (post.due_at && !(st === 'design' && post.design_due)) {
     const d = dayDiff(today, post.due_at);
     if (d < 0) out.push(make('atrasado', `Atrasado ${plural(-d, 'dia', 'dias')}`, { days: -d }));
     else if (d === 0) out.push(make('vence_hoje', 'Vence hoje'));
