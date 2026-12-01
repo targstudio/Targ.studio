@@ -118,6 +118,8 @@ function shell(title, subtitle, content, right = '') {
       <main class="content">${content}</main>
     </div></div>`;
 }
+/** Seção da tela com título e separador, para não misturar os temas. */
+const band = (ic, title, body, { sub = '', acts = '' } = {}) => `<section class="band"><div class="band-head"><div><h2>${icon(ic)}${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div>${acts ? `<div class="acts">${acts}</div>` : ''}</div><div class="band-body">${body}</div></section>`;
 const datePill = () => `<div class="datepill">${icon('cal')}${fmtLong(S.today)}</div>`;
 
 function render() {
@@ -298,13 +300,12 @@ function viewClientHome() {
   const approved = S.posts.filter((p) => p.status === 'agendado').length;
   const posted = S.posts.filter((p) => p.status === 'publicado' && p.publish_at && dayDiff(p.publish_at.slice(0, 10), S.today) <= 30).length;
   shell(`Olá, ${esc(S.me.name.split(' ')[0])}!`, 'Acompanhe o conteúdo das suas contas', `
-    <div class="kpis">
+    ${band('chart', 'Resumo', `<div class="kpis">
       <button class="kpi wait" data-go="aprovacoes"><span>Aguardando sua aprovação</span><b>${waiting}</b></button>
       <button class="kpi" data-go="calendario"><span>Aprovados para postar</span><b>${approved}</b></button>
       <button class="kpi ok" data-go="calendario"><span>Postados em 30 dias</span><b>${posted}</b></button>
-    </div>
-    <div class="sec-head"><div><h2>Minhas contas</h2><p>Clique para abrir o ambiente da conta.</p></div><div class="acts"><button class="btn primary" data-act="new">${icon('plus')}Nova ideia</button></div></div>
-    <div class="cgrid">${tops.map((c) => clientCard(c)).join('')}</div>`, datePill());
+    </div>`)}
+    ${band('brief', 'Minhas contas', `<div class="cgrid">${tops.map((c) => clientCard(c)).join('')}</div>`, { sub: 'Clique para abrir o ambiente da conta.', acts: `<button class="btn primary" data-act="new">${icon('plus')}Nova ideia</button>` })}`, datePill());
 }
 
 function viewHome() {
@@ -317,21 +318,19 @@ function viewHome() {
   const week = items.filter((i) => { const n = dayDiff(S.today, i.date); return n >= 0 && n < 7; }).length;
   const upcoming = onePerPost(items.filter((i) => i.tone !== 'ok' && dayDiff(S.today, i.date) <= 2)).slice(0, 8);
   shell(`Olá, ${esc(S.me.name.split(' ')[0])}!`, 'Prazos, lembretes e situação de todos os clientes', `
-    <div class="kpis">
+    ${band('chart', 'Resumo do dia', `<div class="kpis">
       <button class="kpi alert" data-go="prazos"><span>Atrasados</span><b>${late}</b></button>
       <button class="kpi warn" data-go="prazos"><span>Prazos que vencem hoje</span><b>${today}</b></button>
       <button class="kpi wait" data-go="aprovacoes"><span>Aguardando o cliente</span><b>${waiting}</b></button>
       <button class="kpi" data-go="prazos"><span>Prazos nos próximos 7 dias</span><b>${week}</b></button>
-    </div>
-    <div class="home-grid">
+    </div>`)}
+    ${band('clock', 'Prazos e lembretes', `<div class="home-grid">
       <section class="card"><div class="sec-head" style="margin-bottom:8px"><div><h3 style="margin:0">Para resolver primeiro</h3></div><a class="btn ghost sm" href="#prazos">Ver todos os prazos ${icon('right')}</a></div>
         ${upcoming.length ? `<div class="list">${upcoming.map((i) => itemRow(i)).join('')}</div>` : `<div class="empty-ok">${icon('checkc')}Nada vencendo nos próximos 2 dias.</div>`}
       </section>
       ${remindersPanel({ limit: 7 })}
-    </div>
-    <div class="sec-head"><div><h2>Clientes e grupos</h2><p>Ordenados pelo que precisa de atenção primeiro. Clique para abrir o ambiente do cliente.</p></div>
-      <div class="acts">${isAdmin() ? `<button class="btn line" data-act="client">${icon('plus')}Novo cliente</button>` : ''}<button class="btn primary" data-act="new">${icon('plus')}Novo post</button></div></div>
-    ${clientGrid()}`, datePill());
+    </div>`)}
+    ${band('brief', 'Clientes e grupos', clientGrid(), { sub: 'Ordenados pelo que precisa de atenção primeiro. Clique para abrir o ambiente do cliente.', acts: `${isAdmin() ? `<button class="btn line" data-act="client">${icon('plus')}Novo cliente</button>` : ''}<button class="btn primary" data-act="new">${icon('plus')}Novo post</button>` })}`, datePill());
 }
 
 function viewClients() {
@@ -456,12 +455,12 @@ function clientOverviewForClient(c, posts, subs) {
   const approved = posts.filter((p) => p.status === 'agendado').length;
   const posted = posts.filter((p) => p.status === 'publicado' && p.publish_at && dayDiff(p.publish_at.slice(0, 10), S.today) <= 30).length;
   const ideas = posts.filter((p) => p.status === 'ideia').length;
-  return `<div class="kpis">
+  return `${band('chart', 'Resumo', `<div class="kpis">
       <button class="kpi wait" data-go="aprovacoes"><span>Aguardando sua aprovação</span><b>${waiting}</b></button>
       <button class="kpi" data-act="tab" data-tab="kanban"><span>Ideias no Brainstorm</span><b>${ideas}</b></button>
       <button class="kpi" data-act="tab" data-tab="calendario"><span>Aprovados para postar</span><b>${approved}</b></button>
-      <button class="kpi ok" data-act="tab" data-tab="calendario"><span>Postados em 30 dias</span><b>${posted}</b></button></div>
-    <section class="card"><h3>Prazos · próximos 14 dias</h3>${deadlineMatrix(14, matrixRows(c, subs))}</section>`;
+      <button class="kpi ok" data-act="tab" data-tab="calendario"><span>Postados em 30 dias</span><b>${posted}</b></button></div>`)}
+    ${band('clock', 'Prazos · próximos 14 dias', `<section class="card">${deadlineMatrix(14, matrixRows(c, subs))}</section>`)}`;
 }
 function clientOverview(c, posts, subs) {
   const st = clientStats(c);
@@ -469,22 +468,22 @@ function clientOverview(c, posts, subs) {
   const items = allItems.slice(0, 8);
   const pub = posts.filter((p) => p.status === 'publicado' && p.publish_at && dayDiff(p.publish_at.slice(0, 10), S.today) <= 30).length;
   const team = [...new Set(S.members.filter((m) => groupIds(c).includes(m.client_id)).map((m) => m.user_id))].map(user).filter((u) => u && u.kind !== 'cliente');
-  return `<div class="kpis">
+  return `${band('chart', 'Resumo', `<div class="kpis">
       <button class="kpi alert" data-act="tab" data-tab="lista"><span>Atrasados</span><b>${st.late}</b></button>
       <button class="kpi wait" data-act="tab" data-tab="kanban"><span>Com o cliente</span><b>${st.waiting}</b></button>
       <button class="kpi" data-act="tab" data-tab="cronograma"><span>Prazos em 7 dias</span><b>${st.week}</b></button>
-      <button class="kpi ok" data-act="tab" data-tab="calendario"><span>Publicados em 30 dias</span><b>${pub}</b></button></div>
-    <section class="card"><h3>Prazos · próximos 14 dias</h3>${deadlineMatrix(14, matrixRows(c, subs))}</section>
+      <button class="kpi ok" data-act="tab" data-tab="calendario"><span>Publicados em 30 dias</span><b>${pub}</b></button></div>`)}
+    ${band('clock', 'Prazos e lembretes', `<section class="card"><h3>Mapa · próximos 14 dias</h3>${deadlineMatrix(14, matrixRows(c, subs))}</section>
     <div class="home-grid">
       <section class="card"><div class="sec-head" style="margin-bottom:8px"><h3 style="margin:0">Próximos prazos · 14 dias</h3>${allItems.length > items.length ? `<button class="btn ghost sm" data-act="tab" data-tab="cronograma">Ver os ${allItems.length} no cronograma ${icon('right')}</button>` : ''}</div><div class="list">${items.map((i) => itemRow(i, subs.length > 0)).join('') || `<div class="empty-ok">${icon('checkc')}Nenhum prazo pendente nas próximas 2 semanas.</div>`}</div></section>
       ${remindersPanel({ clientId: c.id, limit: 6 })}
-    </div>
-    ${subs.length ? `<div class="sec-head"><div><h2>Unidades</h2></div></div><div class="cgrid">${subs.map((k) => clientCard(k)).join('')}</div>` : ''}
-    ${isAdmin() ? clientUsersCard(c) : ''}
+    </div>`)}
+    ${subs.length ? band('brief', 'Unidades', `<div class="cgrid">${subs.map((k) => clientCard(k)).join('')}</div>`) : ''}
+    ${band('users', 'Cliente e acessos', `${isAdmin() ? clientUsersCard(c) : ''}
     <section class="card"><h3>Sobre o cliente</h3><div class="about">
       <div><small>Equipe</small><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${team.map((u) => `<span class="person">${avatar(u.name, u.color, true)}${esc(u.name)}</span>`).join('') || '<span class="demo-note">Só administradores</span>'}</div></div>
       <div><small>Aprovação pelo WhatsApp</small><p>${esc(c.whatsapp || 'Não cadastrado')}</p></div>
-      <div class="wide"><small>Observações</small><p>${esc(c.notes || 'Sem observações. Use a aba Editorial para registrar tom de voz e pilares.')}</p></div></div></section>`;
+      <div class="wide"><small>Observações</small><p>${esc(c.notes || 'Sem observações. Use a aba Editorial para registrar tom de voz e pilares.')}</p></div></div></section>`)}`;
 }
 
 /** Cronograma (Gantt): cada post é uma barra do prazo da etapa até a publicação. */
