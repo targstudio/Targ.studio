@@ -9,17 +9,17 @@ const S = { me: null, clients: [], users: [], members: [], posts: [], today: tod
 const STATUS_COLOR = { ideia: '#b9aec6', briefing: '#9b84b8', design: '#7a55a3', aprovacao: '#cd8737', agendado: '#2a63c4', publicado: '#22835a' };
 const FORMAT_LABEL = Object.fromEntries(FORMATS.map((f) => [f.id, f.label]));
 const client = (id) => S.clients.find((c) => c.id === id);
-// Grupos: subempresas apontam para o grupo por parent_id (um nível só)
+// Grupos: unidades apontam para o grupo por parent_id (um nível só)
 const subsOf = (id) => S.clients.filter((c) => c.parent_id === id);
 const groupIds = (c) => [c.id, ...subsOf(c.id).map((k) => k.id)];
 const isSub = (c) => !!(c.parent_id && client(c.parent_id));
-// Lista em ordem: cada grupo seguido das suas subempresas
+// Lista em ordem: cada grupo seguido das suas unidades
 const clientTree = () => S.clients.filter((c) => !isSub(c)).flatMap((c) => [{ c, sub: false }, ...subsOf(c.id).map((k) => ({ c: k, sub: true }))]);
 const user = (id) => S.users.find((u) => u.id === id);
 const isAdmin = () => S.me?.role === 'admin';
 // Login de cliente: vê só as próprias contas, cria e edita ideias no Brainstorm e aprova o que está Em aprovação
 const isClient = () => S.me?.kind === 'cliente';
-const CLIENT_TAB_IDS = ['kanban', 'calendario', 'cronograma', 'lista'];
+const CLIENT_TAB_IDS = ['geral', 'kanban', 'calendario', 'cronograma', 'lista'];
 
 // ---------- Inicialização e rotas ----------
 function parseRoute() {
@@ -56,7 +56,7 @@ function route() {
   if (!S.me) return renderLogin();
   S.route = r.name; S.menu = false;
   if (isClient() && !['inicio', 'cliente', 'calendario', 'aprovacoes'].includes(r.name)) S.route = 'inicio';
-  if (r.name === 'cliente') { if (S.clientId !== r.arg) { S.filter = null; S.tab = isClient() ? 'kanban' : 'geral'; } S.clientId = r.arg; if (r.tab) S.tab = r.tab; if (isClient() && !CLIENT_TAB_IDS.includes(S.tab)) S.tab = 'kanban'; }
+  if (r.name === 'cliente') { if (S.clientId !== r.arg) { S.filter = null; S.tab = 'geral'; } S.clientId = r.arg; if (r.tab) S.tab = r.tab; if (isClient() && !CLIENT_TAB_IDS.includes(S.tab)) S.tab = 'geral'; }
   render();
 }
 window.addEventListener('hashchange', route);
@@ -209,7 +209,7 @@ function clientCard(c) {
   const team = [...new Set(S.members.filter((m) => [c.id, ...subs.map((k) => k.id)].includes(m.client_id)).map((m) => m.user_id))].map(user).filter(Boolean);
   const nx = st.next;
   return `<article class="ccard h-${st.health}" data-go="cliente-${esc(c.id)}" tabindex="0" role="link" aria-label="Abrir ${esc(c.name)}">
-    <div class="cc-head">${logoBox(c)}<div class="cc-name"><b>${esc(c.name)}</b><small>${subs.length ? `Grupo · ${subs.length} ${subs.length === 1 ? 'empresa' : 'empresas'}` : isSub(c) ? `Parte de ${esc(client(c.parent_id).name)}` : esc(c.instagram || c.linkedin || 'Cliente')}</small></div>
+    <div class="cc-head">${logoBox(c)}<div class="cc-name"><b>${esc(c.name)}</b><small>${subs.length ? `Grupo · ${subs.length} ${subs.length === 1 ? 'unidade' : 'unidades'}` : isSub(c) ? `Parte de ${esc(client(c.parent_id).name)}` : esc(c.instagram || c.linkedin || 'Cliente')}</small></div>
       <span class="tag ${tone}"><span>${hl}</span></span></div>
     <div class="cc-next ${nx ? nx.tone : 'muted'}">${nx ? `<span class="cc-when">${nx.tone === 'danger' ? `Atrasado · ${esc(relDay(nx.date))}` : esc(relDay(nx.date))}</span><span class="cc-what">${esc(nx.label)} · ${esc(nx.post.title)}</span>` : '<span class="cc-when">Nenhum prazo em aberto</span><span class="cc-what">Planeje os próximos posts deste cliente.</span>'}</div>
     <div class="cc-stats"><div class="${st.late ? 'bad' : ''}"><b>${st.late}</b><span>atrasados</span></div><div class="${st.waiting ? 'wt' : ''}"><b>${st.waiting}</b><span>com o cliente</span></div><div><b>${st.week}</b><span>prazos em 7 dias</span></div></div>
@@ -239,7 +239,7 @@ function clientGrid() {
 }
 
 /** Matriz cliente × dia: a melhor forma de ver, de uma vez, onde estão os prazos de todos os clientes. */
-// rowsSpec: [{ c, own }] (own = só os posts da própria empresa, sem as subempresas). Padrão: todos os clientes/grupos.
+// rowsSpec: [{ c, own }] (own = só os posts da própria empresa, sem as unidades). Padrão: todos os clientes/grupos.
 function deadlineMatrix(days = 14, rowsSpec = null) {
   const cols = Array.from({ length: days }, (_, i) => addDays(S.today, i));
   const end = cols[cols.length - 1];
@@ -335,7 +335,7 @@ function viewHome() {
 }
 
 function viewClients() {
-  shell('Clientes e grupos', `${topClients().length} clientes e grupos · ${S.clients.length} empresas no total`, clientGrid(),
+  shell('Clientes e grupos', `${topClients().length} clientes e grupos · ${S.clients.length - topClients().length} unidades`, clientGrid(),
     isAdmin() ? `<button class="btn primary" data-act="client">${icon('plus')}Novo cliente</button>` : '');
 }
 
@@ -426,14 +426,14 @@ function viewClient() {
   else if (S.tab === 'lista') body = listView(posts);
   else if (S.tab === 'cronograma') body = timeline(posts, subs.length > 0);
   else if (S.tab === 'editorial') body = editorialView(c, posts);
-  else body = clientOverview(c, posts, subs);
-  const handles = [parent && `<span>${icon('brief')}<a href="#cliente-${esc(parent.id)}">${esc(parent.name)}</a></span>`, subs.length && `<span>${icon('brief')}Grupo · ${subs.length} ${subs.length === 1 ? 'empresa' : 'empresas'}</span>`, c.instagram && `<span>${icon('ig')}${esc(c.instagram)}</span>`, c.linkedin && `<span>${icon('li')}${esc(c.linkedin)}</span>`].filter(Boolean).join('');
+  else body = isClient() ? clientOverviewForClient(c, posts, subs) : clientOverview(c, posts, subs);
+  const handles = [parent && `<span>${icon('brief')}<a href="#cliente-${esc(parent.id)}">${esc(parent.name)}</a></span>`, subs.length && `<span>${icon('brief')}Grupo · ${subs.length} ${subs.length === 1 ? 'unidade' : 'unidades'}</span>`, c.instagram && `<span>${icon('ig')}${esc(c.instagram)}</span>`, c.linkedin && `<span>${icon('li')}${esc(c.linkedin)}</span>`].filter(Boolean).join('');
   const [tone, hl] = HEALTH[clientStats(c).health];
   if (isClient()) {
     const waiting = posts.filter((p) => p.status === 'aprovacao').length;
     return shell(`<span class="ws-head">${logoBox(c, 52)}<span>${esc(c.name)}<div class="handles">${handles}</div></span></span>`, '', `
     ${topClients().length > 1 || parent ? `<nav class="crumbs"><a href="#inicio">${icon('left')}Minhas contas</a></nav>` : ''}
-    ${waiting ? `<div class="attn wait" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><b>${waiting} ${waiting === 1 ? 'post aguardando' : 'posts aguardando'} sua aprovação</b><a class="btn primary sm" href="#aprovacoes">${icon('checkc')}Revisar agora</a></div>` : ''}
+    ${waiting ? `<div class="attn wait" style="flex-direction:row;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><b>${waiting} ${waiting === 1 ? 'post aguardando' : 'posts aguardando'} sua aprovação</b><a class="btn primary sm" href="#aprovacoes">${icon('checkc')}Revisar agora</a></div>` : ''}
     <div class="toolbar"><div class="tabs" role="tablist">${CLIENT_TABS.filter(([id]) => CLIENT_TAB_IDS.includes(id)).map(([id, ic, l]) => `<button role="tab" class="${S.tab === id ? 'on' : ''}" data-act="tab" data-tab="${id}" aria-selected="${S.tab === id}">${icon(ic)}${l}</button>`).join('')}</div></div>
     ${body}`, `<div class="head-acts"><button class="btn primary sm" data-act="new" data-client="${c.id}">${icon('plus')}Nova ideia</button></div>`);
   }
@@ -445,10 +445,24 @@ function viewClient() {
       <a class="btn line sm" href="#aprovar-${esc(c.approval_token)}" title="Ver a página que o cliente recebe">${icon('eye')}Ver como cliente</a>
       <button class="btn soft sm" data-act="copylink" data-client="${c.id}">${icon('link')}Link de aprovação</button>
       ${isAdmin() ? `<button class="btn line sm" data-act="client" data-id="${c.id}">Editar</button>` : ''}
-      ${isAdmin() && !parent ? `<button class="btn line sm" data-act="client" data-parent="${c.id}">${icon('plus')}Subempresa</button>` : ''}
+      ${isAdmin() && !parent ? `<button class="btn line sm" data-act="client" data-parent="${c.id}">${icon('plus')}Adicionar unidade</button>` : ''}
       <button class="btn primary sm" data-act="new" data-client="${c.id}">${icon('plus')}Novo post</button></div>`);
 }
 
+const matrixRows = (c, subs) => (subs.length ? [{ c, own: true }, ...subs.map((k) => ({ c: k, own: false }))] : [{ c, own: false }]);
+/** Visão geral do ambiente para o login de cliente: números e o mapa de prazos só desta conta. */
+function clientOverviewForClient(c, posts, subs) {
+  const waiting = posts.filter((p) => p.status === 'aprovacao').length;
+  const approved = posts.filter((p) => p.status === 'agendado').length;
+  const posted = posts.filter((p) => p.status === 'publicado' && p.publish_at && dayDiff(p.publish_at.slice(0, 10), S.today) <= 30).length;
+  const ideas = posts.filter((p) => p.status === 'ideia').length;
+  return `<div class="kpis">
+      <button class="kpi wait" data-go="aprovacoes"><span>Aguardando sua aprovação</span><b>${waiting}</b></button>
+      <button class="kpi" data-act="tab" data-tab="kanban"><span>Ideias no Brainstorm</span><b>${ideas}</b></button>
+      <button class="kpi" data-act="tab" data-tab="calendario"><span>Aprovados para postar</span><b>${approved}</b></button>
+      <button class="kpi ok" data-act="tab" data-tab="calendario"><span>Postados em 30 dias</span><b>${posted}</b></button></div>
+    <section class="card"><h3>Prazos · próximos 14 dias</h3>${deadlineMatrix(14, matrixRows(c, subs))}</section>`;
+}
 function clientOverview(c, posts, subs) {
   const st = clientStats(c);
   const allItems = onePerPost(deadlineItems(st.open).filter((i) => i.tone !== 'ok' && dayDiff(S.today, i.date) <= 14));
@@ -460,12 +474,12 @@ function clientOverview(c, posts, subs) {
       <button class="kpi wait" data-act="tab" data-tab="kanban"><span>Com o cliente</span><b>${st.waiting}</b></button>
       <button class="kpi" data-act="tab" data-tab="cronograma"><span>Prazos em 7 dias</span><b>${st.week}</b></button>
       <button class="kpi ok" data-act="tab" data-tab="calendario"><span>Publicados em 30 dias</span><b>${pub}</b></button></div>
-    <section class="card"><h3>Prazos · próximos 14 dias</h3>${deadlineMatrix(14, subs.length ? [{ c, own: true }, ...subs.map((k) => ({ c: k, own: false }))] : [{ c, own: false }])}</section>
+    <section class="card"><h3>Prazos · próximos 14 dias</h3>${deadlineMatrix(14, matrixRows(c, subs))}</section>
     <div class="home-grid">
       <section class="card"><div class="sec-head" style="margin-bottom:8px"><h3 style="margin:0">Próximos prazos · 14 dias</h3>${allItems.length > items.length ? `<button class="btn ghost sm" data-act="tab" data-tab="cronograma">Ver os ${allItems.length} no cronograma ${icon('right')}</button>` : ''}</div><div class="list">${items.map((i) => itemRow(i, subs.length > 0)).join('') || `<div class="empty-ok">${icon('checkc')}Nenhum prazo pendente nas próximas 2 semanas.</div>`}</div></section>
       ${remindersPanel({ clientId: c.id, limit: 6 })}
     </div>
-    ${subs.length ? `<div class="sec-head"><div><h2>Empresas do grupo</h2></div></div><div class="cgrid">${subs.map((k) => clientCard(k)).join('')}</div>` : ''}
+    ${subs.length ? `<div class="sec-head"><div><h2>Unidades</h2></div></div><div class="cgrid">${subs.map((k) => clientCard(k)).join('')}</div>` : ''}
     <section class="card"><h3>Sobre o cliente</h3><div class="about">
       <div><small>Equipe</small><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${team.map((u) => `<span class="person">${avatar(u.name, u.color, true)}${esc(u.name)}</span>`).join('') || '<span class="demo-note">Só administradores</span>'}</div></div>
       <div><small>Aprovação pelo WhatsApp</small><p>${esc(c.whatsapp || 'Não cadastrado')}</p></div>
@@ -634,9 +648,9 @@ function clientForm(c, parentId) {
   const cur = c ? c.parent_id : parentId;
   const groups = S.clients.filter((g) => !isSub(g) && g.id !== c?.id);
   const groupField = hasSubs
-    ? `<p class="demo-note full" style="margin:0">Este cliente é um grupo com ${subsOf(c.id).length} ${subsOf(c.id).length === 1 ? 'subempresa' : 'subempresas'}.</p>`
-    : `<label class="f full">Faz parte de um grupo?<select class="input" name="parent_id"><option value="">Não, é uma empresa independente ou um grupo</option>${groups.map((g) => `<option value="${g.id}" ${g.id === cur ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>`;
-  modal({ title: c ? 'Editar cliente' : parentId ? 'Nova subempresa' : 'Novo cliente', body: `<div class="fields">
+    ? `<p class="demo-note full" style="margin:0">Este cliente é um grupo com ${subsOf(c.id).length} ${subsOf(c.id).length === 1 ? 'unidade' : 'unidades'}.</p>`
+    : `<label class="f full">É unidade de um grupo?<select class="input" name="parent_id"><option value="">Não, é um cliente independente ou um grupo</option>${groups.map((g) => `<option value="${g.id}" ${g.id === cur ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>`;
+  modal({ title: c ? 'Editar cliente' : parentId ? 'Nova unidade' : 'Novo cliente', body: `<div class="fields">
     <label class="f full">Nome<input class="input" name="name" required value="${esc(c?.name)}"></label>
     ${groupField}
     <label class="f">Instagram<input class="input" name="instagram" placeholder="@perfil" value="${esc(c?.instagram)}"></label>

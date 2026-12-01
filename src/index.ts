@@ -204,7 +204,7 @@ async function setMemberships(c: C, userId: string, clientIds: string[]) {
 }
 
 // ---------- Clientes ----------
-// Grupo de empresas: só um nível (o grupo não pode ser subempresa, e quem tem subempresas não entra em outro grupo).
+// Grupo de empresas: só um nível (o grupo não pode ser unidade, e quem tem unidades não entra em outro grupo).
 // Devolve o parent_id validado (string ou null) ou uma resposta de erro.
 async function checkParent(c: C, id: string, parentId: unknown): Promise<string | null | Response> {
   if (!parentId) return null;
@@ -212,9 +212,9 @@ async function checkParent(c: C, id: string, parentId: unknown): Promise<string 
   if (pid === id) return bad(c, 'Um cliente não pode ser grupo de si mesmo.');
   const parent = await c.env.DB.prepare('SELECT parent_id FROM clients WHERE id = ?').bind(pid).first<{ parent_id: string | null }>();
   if (!parent) return bad(c, 'Grupo não encontrado.', 404);
-  if (parent.parent_id) return bad(c, 'Escolha um grupo principal, não uma subempresa.');
+  if (parent.parent_id) return bad(c, 'Escolha um grupo principal, não uma unidade.');
   const kids = await c.env.DB.prepare('SELECT 1 FROM clients WHERE parent_id = ? LIMIT 1').bind(id).first();
-  if (kids) return bad(c, 'Este cliente já é um grupo com subempresas.');
+  if (kids) return bad(c, 'Este cliente já é um grupo com unidades.');
   return pid;
 }
 app.post('/api/clients', adminOnly, async (c) => {
