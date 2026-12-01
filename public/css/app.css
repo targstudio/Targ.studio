@@ -459,3 +459,17 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--surface-2)}
 
 .head-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .rhythm .rb b{position:relative;z-index:2;background:var(--surface);padding:0 3px;border-radius:4px}
+
+/* Seções da tela: título com ícone e linha separadora, para não misturar os temas */
+.band{display:flex;flex-direction:column;gap:14px;padding-top:22px;border-top:1px solid var(--line)}
+.band:first-child{padding-top:0;border-top:0}
+.band-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.band-head h2{margin:0;display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--purple-ink)}
+.band-head h2 svg{width:18px;height:18px;padding:6px;box-sizing:content-box;border-radius:9px;background:var(--purple-soft)}
+.band-head p{margin:6px 0 0;color:var(--muted);font-size:14px}
+.band-head .acts{display:flex;gap:8px;flex-wrap:wrap}
+.band-body{display:flex;flex-direction:column;gap:16px;min-width:0}
+/* Lembretes em coluna estreita: os botões descem para a linha de baixo em vez de espremer o texto */
+.rem-item{flex-wrap:wrap}
+.rem-item .rem-body{flex:1 1 200px;min-width:0}
+.rem-acts{flex:0 0 auto;margin-left:auto}
