@@ -6,7 +6,7 @@ import { esc, icon, PLATFORM_ICON, avatar, fmtLong, fmtShort, fmtDT, monthTitle,
 const LOGO = window.TARG_LOGO || '/img/logo-targ.png';
 const root = document.getElementById('root');
 const S = { me: null, clients: [], users: [], members: [], posts: [], today: todayIn(), route: 'inicio', clientId: null, tab: 'geral', cardFilter: 'todos', q: '', showDone: false,
-  month: null, filter: null, showDue: true, dismissed: new Set(), showAllAlerts: false, menu: false, templates: [], brandFiles: {}, dayUser: null, dayTab: 'hoje' };
+  month: null, filter: null, showDue: true, dismissed: new Set(), showAllAlerts: false, menu: false, templates: [], brandFiles: {}, dayUser: null, dayTab: 'hoje', calSel: new Set(), calView: 'mes' };
 const STATUS_COLOR = { ideia: '#b9aec6', briefing: '#9b84b8', design: '#7a55a3', aprovacao: '#cd8737', agendado: '#2a63c4', publicado: '#22835a' };
 const FORMAT_LABEL = Object.fromEntries(FORMATS.map((f) => [f.id, f.label]));
 const client = (id) => S.clients.find((c) => c.id === id);
@@ -539,11 +539,44 @@ function calendar(posts, { showClient }) {
   </div>`;
 }
 
+// Calendário geral: filtro por cliente (cada grupo leva junto as unidades) e visão "por cliente" em linhas
+const calPosts = () => (S.calSel.size ? S.posts.filter((p) => [...S.calSel].some((id) => groupIds(client(id) || { id }).includes(p.client_id))) : S.posts);
+function calClientBar() {
+  const ym = monthOf();
+  const inMonth = (c) => postsOf(c).filter((p) => p.publish_at && p.publish_at.slice(0, 7) === ym).length;
+  const tops = topClients().map((c) => ({ c, n: inMonth(c) })).sort((a, b) => (b.n > 0) - (a.n > 0) || a.c.name.localeCompare(b.c.name));
+  return `<div class="cal-clients"><div class="tabs sm-pill" role="tablist"><button role="tab" class="${S.calView === 'mes' ? 'on' : ''}" data-act="calview" data-v="mes">${icon('cal')}Mês</button><button role="tab" class="${S.calView === 'clientes' ? 'on' : ''}" data-act="calview" data-v="clientes">${icon('list')}Por cliente</button></div>
+    <div class="cc-chips"><button class="chip${S.calSel.size ? '' : ' on'}" data-act="calcli" data-id="">Todos os clientes</button>${tops.map(({ c, n }) => `<button class="chip cli${S.calSel.has(c.id) ? ' on' : ''}${n ? '' : ' none'}" data-act="calcli" data-id="${esc(c.id)}" aria-pressed="${S.calSel.has(c.id)}" style="--cc:${esc(c.color)}"><i class="cdot" style="background:${esc(c.color)}"></i>${esc(c.name)} <b>${n}</b></button>`).join('')}</div></div>`;
+}
+/** Linhas por cliente × dias do mês: mostra num relance quem posta em cada dia. */
+function clientRows(posts) {
+  const ym = monthOf();
+  const [y, m] = ym.split('-').map(Number);
+  const n = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const days = Array.from({ length: n }, (_, i) => `${ym}-${String(i + 1).padStart(2, '0')}`);
+  const list = posts.filter((p) => p.publish_at && p.publish_at.slice(0, 7) === ym);
+  const rows = clientTree().map(({ c, sub }) => ({ c, sub, ps: list.filter((p) => p.client_id === c.id) })).filter((r) => r.ps.length || (S.calSel.size && [...S.calSel].some((id) => groupIds(client(id)).includes(r.c.id))));
+  const mark = (p) => { const a = primaryAlert(p, S.today); const tone = a && ['danger', 'warn', 'wait'].includes(a.tone) ? a.tone : p.status === 'publicado' ? 'done' : p.status === 'agendado' ? 'ok' : 'prod';
+    return `<button class="cr-post ${tone}" data-act="preview" data-id="${p.id}" title="${esc(p.publish_at.slice(11, 16))} · ${esc(p.title)} · ${esc(STATUS_LABEL[p.status])}${a ? ' · ' + esc(a.label) : ''}">${thumb(p, FORMAT_LABEL[p.format][0])}</button>`; };
+  const busy = days.map((d) => list.filter((p) => p.publish_at.startsWith(d)).length);
+  return `<div class="cal-wrap"><div class="cal-nav"><button class="icon-btn" data-act="month" data-d="-1" aria-label="Mês anterior">${icon('left')}</button><h3>${monthTitle(y, m - 1)}</h3><button class="icon-btn" data-act="month" data-d="1" aria-label="Próximo mês">${icon('right')}</button><button class="btn line sm" data-act="month" data-d="0">Hoje</button><span style="flex:1"></span><span class="demo-note">${list.length} ${list.length === 1 ? 'post' : 'posts'} no mês · toque num post para ver a prévia</span></div>
+    ${rows.length ? `<div class="cr-scroll"><table class="cr"><thead><tr><th class="cr-name">Cliente</th>${days.map((d, i) => { const wd = new Date(d + 'T12:00:00Z').getUTCDay(); return `<th class="${d === S.today ? 'is-today' : ''}${wd === 0 || wd === 6 ? ' wkd' : ''}"><small>${wdShort(d)}</small><b>${i + 1}</b></th>`; }).join('')}</tr></thead>
+      <tbody>${rows.map(({ c, sub, ps }) => `<tr><th class="cr-name${sub ? ' sub' : ''}"><a href="#cliente-${esc(c.id)}-calendario">${sub ? '<span class="cr-sub">↳</span>' : ''}<i class="cdot" style="background:${esc(c.color)}"></i><span>${esc(c.name)}</span><small>${ps.length}</small></a></th>${days.map((d) => { const wd = new Date(d + 'T12:00:00Z').getUTCDay(); const dp = ps.filter((p) => p.publish_at.startsWith(d)).sort((a, b) => a.publish_at.localeCompare(b.publish_at)); return `<td class="${d === S.today ? 'is-today' : ''}${wd === 0 || wd === 6 ? ' wkd' : ''}">${dp.map(mark).join('')}</td>`; }).join('')}</tr>`).join('')}
+      <tr class="cr-total"><th class="cr-name">Posts no dia</th>${busy.map((b, i) => `<td class="${days[i] === S.today ? 'is-today' : ''}">${b ? `<button class="cr-n${b >= 4 ? ' hi' : ''}" data-act="day" data-d="${days[i]}">${b}</button>` : ''}</td>`).join('')}</tr></tbody></table></div>
+      <div class="legend" style="padding:0 16px 14px"><span><i class="lg danger"></i>Atrasado</span><span><i class="lg warn"></i>Hoje</span><span><i class="lg wait"></i>Com o cliente</span><span><i style="background:var(--purple-strong)"></i>Em produção</span><span><i style="background:var(--ok)"></i>Aprovado</span><span><i style="background:var(--neutral)"></i>Postado</span></div>` : '<p class="demo-note" style="padding:16px">Nenhuma publicação neste mês para os clientes escolhidos.</p>'}</div>`;
+}
 function viewCalendarAll() {
-  const open = S.posts.filter((p) => p.status !== 'publicado');
-  if (isClient()) return shell('Calendário de postagens', 'Datas de publicação das suas contas', calendar(S.posts, { showClient: topClients().length > 1 }), `<button class="btn primary" data-act="new">${icon('plus')}Nova ideia</button>`);
-  shell('Calendário de postagens', 'Todos os clientes, com etiquetas de prazo', `${noticeStrip(open, { limit: 2 })}${calendar(S.posts, { showClient: true })}`,
-    `<button class="btn primary" data-act="new">${icon('plus')}Novo post</button>`);
+  const posts = calPosts();
+  const open = posts.filter((p) => p.status !== 'publicado');
+  const multi = topClients().length > 1 || S.clients.length > 1;
+  const bar = multi ? calClientBar() : '';
+  const view = S.calView === 'clientes' && multi ? clientRows(posts) : calendar(posts, { showClient: multi });
+  const body = `${bar}${view}`;
+  if (isClient()) return shell('Calendário de postagens', 'Datas de publicação das suas contas', body, `<button class="btn primary" data-act="new">${icon('plus')}Nova ideia</button>`);
+  const one = S.calSel.size === 1 ? client([...S.calSel][0]) : null;
+  shell('Calendário de postagens', one ? `Só ${esc(one.name)}${subsOf(one.id).length ? ' e unidades' : ''}` : S.calSel.size ? `${S.calSel.size} clientes escolhidos` : 'Todos os clientes, com etiquetas de prazo',
+    `${bar}${S.calView === 'mes' ? noticeStrip(open, { limit: 2 }) : ''}${view}`,
+    `<button class="btn primary" data-act="new" ${one ? `data-client="${esc(one.id)}"` : ''}>${icon('plus')}Novo post</button>`);
 }
 
 // ---------- Ambiente do cliente ----------
@@ -1263,11 +1296,13 @@ root.addEventListener('click', async (e) => {
     if (a === 'due') { S.showDue = el.checked; return render(); }
     if (a === 'day') {
       const day = el.dataset.d;
-      const list = S.posts.filter((p) => (p.publish_at || '').startsWith(day) && (S.route !== 'cliente' || p.client_id === S.clientId));
+      const list = (S.route === 'calendario' ? calPosts() : S.posts).filter((p) => (p.publish_at || '').startsWith(day) && (S.route !== 'cliente' || groupIds(client(S.clientId)).includes(p.client_id))).sort((x, y) => x.publish_at.localeCompare(y.publish_at));
       return modal({ title: fmtLong(day), submit: null, body: `<div class="list">${list.map((p) => `<div class="list-row" data-pid="${p.id}"><i class="cdot" style="background:${esc(p.client_color)}"></i><div class="t"><b>${esc(p.title)}</b><small>${esc(p.client_name)} · ${esc(p.publish_at.slice(11, 16))}</small></div>${tag(primaryAlert(p, S.today))}</div>`).join('')}</div>`,
         onReady: (f, close) => f.addEventListener('click', (ev) => { const r = ev.target.closest('[data-pid]'); if (r) { close(); openPost(r.dataset.pid); } }) });
     }
     if (a === 'cardfilter') { S.cardFilter = el.dataset.f; return render(); }
+    if (a === 'calview') { S.calView = el.dataset.v; return render(); }
+    if (a === 'calcli') { const id = el.dataset.id; if (!id) S.calSel.clear(); else if (S.calSel.has(id)) S.calSel.delete(id); else S.calSel.add(id); return render(); }
     if (a === 'daytab') { S.dayTab = el.dataset.t; return render(); }
     if (a === 'dayof') { S.dayUser = el.dataset.id; S.dayTab = 'hoje'; return go('meudia'); }
     if (a === 'brandedit') return brandForm(client(el.dataset.client));
