@@ -468,7 +468,7 @@ function clientOverview(c, posts, subs) {
   const allItems = onePerPost(deadlineItems(st.open).filter((i) => i.tone !== 'ok' && dayDiff(S.today, i.date) <= 14));
   const items = allItems.slice(0, 8);
   const pub = posts.filter((p) => p.status === 'publicado' && p.publish_at && dayDiff(p.publish_at.slice(0, 10), S.today) <= 30).length;
-  const team = [...new Set(S.members.filter((m) => groupIds(c).includes(m.client_id)).map((m) => m.user_id))].map(user).filter(Boolean);
+  const team = [...new Set(S.members.filter((m) => groupIds(c).includes(m.client_id)).map((m) => m.user_id))].map(user).filter((u) => u && u.kind !== 'cliente');
   return `<div class="kpis">
       <button class="kpi alert" data-act="tab" data-tab="lista"><span>Atrasados</span><b>${st.late}</b></button>
       <button class="kpi wait" data-act="tab" data-tab="kanban"><span>Com o cliente</span><b>${st.waiting}</b></button>
@@ -480,6 +480,7 @@ function clientOverview(c, posts, subs) {
       ${remindersPanel({ clientId: c.id, limit: 6 })}
     </div>
     ${subs.length ? `<div class="sec-head"><div><h2>Unidades</h2></div></div><div class="cgrid">${subs.map((k) => clientCard(k)).join('')}</div>` : ''}
+    ${isAdmin() ? clientUsersCard(c) : ''}
     <section class="card"><h3>Sobre o cliente</h3><div class="about">
       <div><small>Equipe</small><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${team.map((u) => `<span class="person">${avatar(u.name, u.color, true)}${esc(u.name)}</span>`).join('') || '<span class="demo-note">Só administradores</span>'}</div></div>
       <div><small>Aprovação pelo WhatsApp</small><p>${esc(c.whatsapp || 'Não cadastrado')}</p></div>
@@ -609,25 +610,37 @@ function viewApprovals() {
 }
 
 // ---------- Admin: equipe e clientes ----------
+/** Logins do cliente (e-mail e senha), cadastrados pelo administrador dentro do ambiente do cliente. */
+function clientUsersCard(c) {
+  const ids = groupIds(c);
+  const list = S.users.filter((u) => u.kind === 'cliente' && S.members.some((m) => m.user_id === u.id && ids.includes(m.client_id)));
+  return `<section class="card"><div class="sec-head" style="margin-bottom:8px"><div><h3 style="margin:0">Usuários do cliente</h3><p class="demo-note" style="margin:4px 0 0">Logins com e-mail e senha. O cliente só vê as contas marcadas para ele.</p></div>
+      <button class="btn primary sm" data-act="clientuser" data-client="${esc(c.id)}">${icon('plus')}Cadastrar usuário</button></div>
+    <div class="list">${list.map((u) => `<div class="list-row" data-act="user" data-id="${esc(u.id)}" style="${u.active ? '' : 'opacity:.5'}">${avatar(u.name, u.color, true)}<div class="t"><b>${esc(u.name)}</b><small>${esc(u.email)}${u.active ? '' : ' · acesso desativado'}</small></div><span class="btn line sm">${icon('repeat')}Editar ou trocar senha</span></div>`).join('') || '<p class="demo-note" style="margin:0">Nenhum usuário cadastrado para este cliente ainda.</p>'}</div></section>`;
+}
 function viewTeam() {
   if (!isAdmin()) return go('inicio');
   const cl = (uid) => S.members.filter((m) => m.user_id === uid).map((m) => client(m.client_id)?.name).filter(Boolean);
-  shell('Equipe e acessos', 'Quem acessa o sistema e quais contas cada login enxerga. Logins de cliente só veem as contas marcadas.', `
-    <div class="sec-head"><div></div><div class="acts"><button class="btn primary" data-act="user">${icon('plus')}Novo usuário</button></div></div>
-    <div class="tbl-wrap"><table><thead><tr><th>Pessoa</th><th>Papel</th><th>Clientes</th><th>Em aberto</th></tr></thead><tbody>
-    ${S.users.map((u) => `<tr class="click" data-act="user" data-id="${u.id}" style="${u.active ? '' : 'opacity:.5'}"><td><span style="display:flex;gap:10px;align-items:center">${avatar(u.name, u.color)}<span><b>${esc(u.name)}</b><br><small class="demo-note">${esc(u.email)}${u.job_title ? ' · ' + esc(u.job_title) : ''}</small></span></span></td>
-      <td><span class="role ${u.kind === 'cliente' ? 'member' : u.role}">${u.kind === 'cliente' ? 'Cliente' : u.role === 'admin' ? 'Administrador' : 'Equipe'}</span></td>
-      <td>${u.role === 'admin' ? '<span class="demo-note">Todos</span>' : esc(cl(u.id).join(', ') || '—')}</td>
-      <td style="font-variant-numeric:tabular-nums">${S.posts.filter((p) => p.assignee_id === u.id && p.status !== 'publicado').length}</td></tr>`).join('')}
-    </tbody></table></div>`);
+  const row = (u) => `<tr class="click" data-act="user" data-id="${u.id}" style="${u.active ? '' : 'opacity:.5'}"><td><span style="display:flex;gap:10px;align-items:center">${avatar(u.name, u.color)}<span><b>${esc(u.name)}</b><br><small class="demo-note">${esc(u.email)}${u.job_title ? ' · ' + esc(u.job_title) : ''}</small></span></span></td>
+      <td>${u.kind === 'cliente' ? '' : `<span class="role ${u.role}">${u.role === 'admin' ? 'Administrador' : 'Equipe'}</span>`}</td>
+      <td>${u.role === 'admin' ? '<span class="demo-note">Todos</span>' : esc(cl(u.id).join(', ') || '—')}</td></tr>`;
+  const team = S.users.filter((u) => u.kind !== 'cliente');
+  const clis = S.users.filter((u) => u.kind === 'cliente');
+  shell('Equipe e acessos', 'Cadastre e-mail e senha da equipe e dos clientes, e escolha quais contas cada login enxerga.', `
+    <div class="sec-head"><div><h2>Equipe da agência</h2></div><div class="acts"><button class="btn primary" data-act="user">${icon('plus')}Novo usuário da equipe</button></div></div>
+    <div class="tbl-wrap"><table><thead><tr><th>Pessoa</th><th>Papel</th><th>Clientes</th></tr></thead><tbody>${team.map(row).join('')}</tbody></table></div>
+    <div class="sec-head"><div><h2>Usuários dos clientes</h2><p>Cada login de cliente só vê as contas marcadas, nunca as de outros clientes.</p></div><div class="acts"><button class="btn primary" data-act="clientuser">${icon('plus')}Novo usuário de cliente</button></div></div>
+    <div class="tbl-wrap"><table><thead><tr><th>Pessoa</th><th></th><th>Contas que vê</th></tr></thead><tbody>${clis.map(row).join('') || '<tr><td colspan="3" class="demo-note">Nenhum usuário de cliente cadastrado.</td></tr>'}</tbody></table></div>`);
 }
-function userForm(u) {
-  const mine = new Set(S.members.filter((m) => m.user_id === u?.id).map((m) => m.client_id));
-  modal({ title: u ? 'Editar usuário' : 'Novo usuário', wide: true, body: `<div class="fields">
+// preset (novo usuário de cliente): { kind: 'cliente', clientIds: [...] }
+function userForm(u, preset = null) {
+  const mine = new Set(u ? S.members.filter((m) => m.user_id === u.id).map((m) => m.client_id) : preset?.clientIds || []);
+  const isCli = (u?.kind || preset?.kind) === 'cliente';
+  modal({ title: u ? `Editar ${isCli ? 'usuário do cliente' : 'usuário'}` : isCli ? 'Novo usuário do cliente' : 'Novo usuário', wide: true, body: `<div class="fields">
     <label class="f">Nome<input class="input" name="name" required value="${esc(u?.name)}"></label>
     <label class="f">E-mail<input class="input" name="email" type="email" required value="${esc(u?.email)}"></label>
     <label class="f">Função<input class="input" name="job_title" placeholder="Design, Social media…" value="${esc(u?.job_title)}"></label>
-    <label class="f">Tipo de acesso<select class="input" name="access"><option value="member">Equipe</option><option value="admin" ${u?.role === 'admin' ? 'selected' : ''}>Equipe · administrador</option><option value="cliente" ${u?.kind === 'cliente' ? 'selected' : ''}>Cliente</option></select></label>
+    <label class="f">Tipo de acesso<select class="input" name="access"><option value="member">Equipe</option><option value="admin" ${u?.role === 'admin' ? 'selected' : ''}>Equipe · administrador</option><option value="cliente" ${isCli ? 'selected' : ''}>Cliente</option></select></label>
     <label class="f">${u ? 'Nova senha (opcional)' : 'Senha inicial'}<input class="input" name="password" type="password" minlength="8" ${u ? '' : 'required'} autocomplete="new-password"></label>
     <label class="f">Cor<input class="input" name="color" type="color" value="${esc(u?.color || '#532c79')}" style="padding:4px"></label>
     <div class="full"><label class="f">Contas que este login enxerga (administradores veem todas; cliente vê só as marcadas)</label><div class="toggles" style="margin-top:6px">${clientTree().map(({ c, sub }) => `<label><input type="checkbox" name="client_ids" value="${c.id}" ${mine.has(c.id) ? 'checked' : ''}>${sub ? '↳ ' : ''}${esc(c.name)}</label>`).join('')}</div></div>
@@ -925,6 +938,7 @@ root.addEventListener('click', async (e) => {
         onReady: (f, close) => f.addEventListener('click', (ev) => { const r = ev.target.closest('[data-pid]'); if (r) { close(); openPost(r.dataset.id); } }) });
     }
     if (a === 'user') return userForm(el.dataset.id && user(el.dataset.id));
+    if (a === 'clientuser') return userForm(null, { kind: 'cliente', clientIds: el.dataset.client ? [el.dataset.client] : [] });
     if (a === 'client') return clientForm(el.dataset.id && client(el.dataset.id), el.dataset.parent);
   } catch (err) { toast(err.message); }
 });
