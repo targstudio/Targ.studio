@@ -9,6 +9,12 @@ const S = { me: null, clients: [], users: [], members: [], posts: [], today: tod
 const STATUS_COLOR = { ideia: '#b9aec6', briefing: '#9b84b8', design: '#7a55a3', revisao: '#532c79', aprovacao: '#cd8737', agendado: '#2a63c4', publicado: '#22835a' };
 const FORMAT_LABEL = Object.fromEntries(FORMATS.map((f) => [f.id, f.label]));
 const client = (id) => S.clients.find((c) => c.id === id);
+// Grupos: subempresas apontam para o grupo por parent_id (um nível só)
+const subsOf = (id) => S.clients.filter((c) => c.parent_id === id);
+const groupIds = (c) => [c.id, ...subsOf(c.id).map((k) => k.id)];
+const isSub = (c) => !!(c.parent_id && client(c.parent_id));
+// Lista em ordem: cada grupo seguido das suas subempresas
+const clientTree = () => S.clients.filter((c) => !isSub(c)).flatMap((c) => [{ c, sub: false }, ...subsOf(c.id).map((k) => ({ c: k, sub: true }))]);
 const user = (id) => S.users.find((u) => u.id === id);
 const isAdmin = () => S.me?.role === 'admin';
 
@@ -76,9 +82,10 @@ function shell(title, subtitle, content, right = '') {
   const urgent = actionableAlerts(open, S.today).filter((x) => x.alert.tone === 'danger').length;
   const waiting = open.filter((p) => p.status === 'aprovacao').length;
   const navItem = (h, ic, label, count, soft) => `<a href="#${h}" class="${S.route === h ? 'on' : ''}">${icon(ic)}<span class="t">${label}</span>${count ? `<span class="count${soft ? ' soft' : ''}">${count}</span>` : ''}</a>`;
-  const clientsNav = S.clients.map((c) => {
-    const n = actionableAlerts(open.filter((p) => p.client_id === c.id), S.today).filter((x) => x.alert.tone === 'danger').length;
-    return `<a href="#cliente-${esc(c.id)}" class="${S.route === 'cliente' && S.clientId === c.id ? 'on' : ''}"><i class="dot" style="background:${esc(c.color)}"></i><span class="t">${esc(c.name)}</span>${n ? `<span class="count">${n}</span>` : ''}</a>`;
+  const clientsNav = clientTree().map(({ c, sub }) => {
+    const ids = sub ? [c.id] : groupIds(c);
+    const n = actionableAlerts(open.filter((p) => ids.includes(p.client_id)), S.today).filter((x) => x.alert.tone === 'danger').length;
+    return `<a href="#cliente-${esc(c.id)}" class="${sub ? 'sub ' : ''}${S.route === 'cliente' && S.clientId === c.id ? 'on' : ''}"><i class="dot" style="background:${esc(c.color)}"></i><span class="t">${esc(c.name)}</span>${n ? `<span class="count">${n}</span>` : ''}</a>`;
   }).join('');
   root.innerHTML = `<div class="app${S.menu ? ' menu' : ''}">
     <aside class="side" aria-label="Menu">
@@ -232,19 +239,24 @@ function viewCalendarAll() {
 function viewClient() {
   const c = client(S.clientId);
   if (!c) { shell('Cliente não encontrado', '', `<p>Este cliente não existe ou você não tem acesso.</p>`); return; }
-  const posts = S.posts.filter((p) => p.client_id === c.id);
+  const subs = subsOf(c.id);
+  const ids = groupIds(c);
+  const posts = S.posts.filter((p) => ids.includes(p.client_id));
   const tabs = [['kanban', 'board', 'Kanban'], ['calendario', 'cal', 'Calendário'], ['lista', 'list', 'Lista']];
   let body = '';
   if (S.tab === 'kanban') body = kanban(posts);
-  else if (S.tab === 'calendario') body = calendar(posts, { showClient: false });
+  else if (S.tab === 'calendario') body = calendar(posts, { showClient: subs.length > 0 });
   else body = listView(posts);
-  const handles = [c.instagram && `<span>${icon('ig')}${esc(c.instagram)}</span>`, c.linkedin && `<span>${icon('li')}${esc(c.linkedin)}</span>`].filter(Boolean).join('');
+  const parent = isSub(c) && client(c.parent_id);
+  const handles = [parent && `<span><a href="#cliente-${esc(parent.id)}">${esc(parent.name)}</a></span>`, c.instagram && `<span>${icon('ig')}${esc(c.instagram)}</span>`, c.linkedin && `<span>${icon('li')}${esc(c.linkedin)}</span>`].filter(Boolean).join('');
+  const subsBar = subs.length ? `<div class="subs-bar"><span>Subempresas</span>${subs.map((k) => `<a href="#cliente-${esc(k.id)}"><i class="cdot" style="background:${esc(k.color)}"></i>${esc(k.name)}</a>`).join('')}</div>` : '';
   shell(`<span class="ws-head"><span class="ws-logo" style="background:${esc(c.color)}">${esc(c.name[0])}</span><span>${esc(c.name)}<div class="handles">${handles}</div></span></span>`, '', `
-    ${noticeStrip(posts.filter((p) => p.status !== 'publicado'), { limit: 4 })}
+    ${subsBar}${noticeStrip(posts.filter((p) => p.status !== 'publicado'), { limit: 4 })}
     <div class="toolbar"><div class="tabs" role="tablist">${tabs.map(([id, ic, l]) => `<button role="tab" class="${S.tab === id ? 'on' : ''}" data-act="tab" data-tab="${id}" aria-selected="${S.tab === id}">${icon(ic)}${l}</button>`).join('')}</div>
       <span class="grow"></span>
       <a class="btn line" href="#aprovar-${esc(c.approval_token)}" title="Ver a página que o cliente recebe">${icon('eye')}Ver como cliente</a>
       <button class="btn soft" data-act="copylink" data-client="${c.id}">${icon('link')}Link de aprovação</button>
+      ${isAdmin() && !parent ? `<button class="btn line" data-act="client" data-parent="${c.id}">${icon('plus')}Subempresa</button>` : ''}
       <button class="btn primary" data-act="new" data-client="${c.id}">${icon('plus')}Novo post</button></div>
     ${body}`);
 }
@@ -254,6 +266,7 @@ function postCard(p) {
   return `<article class="pcard" draggable="true" data-id="${p.id}" data-act="open" style="--cc:${esc(p.client_color)}">
     <div class="row"><span class="fmt">${esc(FORMAT_LABEL[p.format])}</span><span class="plat">${p.platforms.map((x) => icon(PLATFORM_ICON[x])).join('')}</span></div>
     <div class="title">${esc(p.title)}</div>
+    ${S.route === 'cliente' && p.client_id !== S.clientId ? `<div class="row"><small class="sub-name"><i class="cdot" style="background:${esc(p.client_color)}"></i>${esc(p.client_name)}</small></div>` : ''}
     ${alerts.length ? `<div class="row">${alerts.slice(0, 2).map((a) => tag(a)).join('')}</div>` : ''}
     <div class="meta">${icon('cal')}<span>${esc(fmtDT(p.publish_at))}</span><span class="sp"></span>${p.comment_count ? `<span>${icon('msg')}${p.comment_count}</span>` : ''}${avatar(p.assignee_name, p.assignee_color, true)}</div>
   </article>`;
@@ -302,7 +315,7 @@ function viewClientsAdmin() {
   shell('Clientes', 'Cada cliente tem seu workspace, calendário e link de aprovação.', `
     <div class="sec-head"><div></div><div class="acts"><button class="btn primary" data-act="client">${icon('plus')}Novo cliente</button></div></div>
     <div class="tbl-wrap"><table><thead><tr><th>Cliente</th><th>Redes</th><th>Equipe</th><th>Em aberto</th><th></th></tr></thead><tbody>
-    ${S.clients.map((c) => `<tr><td><span style="display:flex;gap:10px;align-items:center"><span class="ws-logo" style="width:36px;height:36px;font-size:15px;border-radius:10px;background:${esc(c.color)}">${esc(c.name[0])}</span><a href="#cliente-${esc(c.id)}"><b>${esc(c.name)}</b></a></span></td>
+    ${clientTree().map(({ c, sub }) => `<tr class="${sub ? 'sub-row' : ''}"><td><span style="display:flex;gap:10px;align-items:center${sub ? ';padding-left:28px' : ''}"><span class="ws-logo" style="width:36px;height:36px;font-size:15px;border-radius:10px;background:${esc(c.color)}">${esc(c.name[0])}</span><a href="#cliente-${esc(c.id)}"><b>${esc(c.name)}</b></a>${!sub && subsOf(c.id).length ? `<small class="demo-note">Grupo · ${subsOf(c.id).length} ${subsOf(c.id).length === 1 ? 'subempresa' : 'subempresas'}</small>` : ''}</span></td>
       <td><small>${[c.instagram, c.linkedin].filter(Boolean).map(esc).join('<br>') || '—'}</small></td>
       <td>${S.members.filter((m) => m.client_id === c.id).map((m) => user(m.user_id)).filter(Boolean).map((u) => avatar(u.name, u.color, true)).join(' ')}</td>
       <td style="font-variant-numeric:tabular-nums">${S.posts.filter((p) => p.client_id === c.id && p.status !== 'publicado').length}</td>
@@ -319,7 +332,7 @@ function userForm(u) {
     <label class="f">Papel<select class="input" name="role"><option value="member">Usuário</option><option value="admin" ${u?.role === 'admin' ? 'selected' : ''}>Administrador</option></select></label>
     <label class="f">${u ? 'Nova senha (opcional)' : 'Senha inicial'}<input class="input" name="password" type="password" minlength="8" ${u ? '' : 'required'} autocomplete="new-password"></label>
     <label class="f">Cor<input class="input" name="color" type="color" value="${esc(u?.color || '#532c79')}" style="padding:4px"></label>
-    <div class="full"><label class="f">Clientes que esta pessoa enxerga (administradores veem todos)</label><div class="toggles" style="margin-top:6px">${S.clients.map((c) => `<label><input type="checkbox" name="client_ids" value="${c.id}" ${mine.has(c.id) ? 'checked' : ''}>${esc(c.name)}</label>`).join('')}</div></div>
+    <div class="full"><label class="f">Clientes que esta pessoa enxerga (administradores veem todos)</label><div class="toggles" style="margin-top:6px">${clientTree().map(({ c, sub }) => `<label><input type="checkbox" name="client_ids" value="${c.id}" ${mine.has(c.id) ? 'checked' : ''}>${sub ? '↳ ' : ''}${esc(c.name)}</label>`).join('')}</div></div>
     ${u && u.id !== S.me.id ? `<label class="toggles full"><label><input type="checkbox" name="active" ${u.active ? 'checked' : ''}>Acesso ativo</label></label>` : ''}</div>`,
     onSubmit: async (f) => {
       const b = { name: f.name.value, email: f.email.value, job_title: f.job_title.value, role: f.role.value, color: f.color.value,
@@ -330,9 +343,16 @@ function userForm(u) {
       await refresh(); toast(u ? 'Usuário atualizado' : 'Usuário criado');
     } });
 }
-function clientForm(c) {
-  modal({ title: c ? 'Editar cliente' : 'Novo cliente', body: `<div class="fields">
+function clientForm(c, parentId) {
+  const hasSubs = c && subsOf(c.id).length > 0;
+  const cur = c ? c.parent_id : parentId;
+  const groups = S.clients.filter((g) => !isSub(g) && g.id !== c?.id);
+  const groupField = hasSubs
+    ? `<p class="demo-note full" style="margin:0">Este cliente é um grupo com ${subsOf(c.id).length} ${subsOf(c.id).length === 1 ? 'subempresa' : 'subempresas'}.</p>`
+    : `<label class="f full">Faz parte de um grupo?<select class="input" name="parent_id"><option value="">Não, é uma empresa independente ou um grupo</option>${groups.map((g) => `<option value="${g.id}" ${g.id === cur ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>`;
+  modal({ title: c ? 'Editar cliente' : parentId ? 'Nova subempresa' : 'Novo cliente', body: `<div class="fields">
     <label class="f full">Nome<input class="input" name="name" required value="${esc(c?.name)}"></label>
+    ${groupField}
     <label class="f">Instagram<input class="input" name="instagram" placeholder="@perfil" value="${esc(c?.instagram)}"></label>
     <label class="f">LinkedIn<input class="input" name="linkedin" value="${esc(c?.linkedin)}"></label>
     <label class="f">WhatsApp para aprovação<input class="input" name="whatsapp" inputmode="tel" placeholder="5585999990000" value="${esc(c?.whatsapp)}"></label>
@@ -342,6 +362,7 @@ function clientForm(c) {
     onReady: (f) => f.querySelector('[data-newlink]')?.addEventListener('click', async () => { const r = await api('POST', `/api/clients/${c.id}/approval-link`); c.approval_token = r.approval_token; toast('Novo link gerado. O anterior parou de funcionar.'); }),
     onSubmit: async (f) => {
       const b = Object.fromEntries(['name', 'instagram', 'linkedin', 'whatsapp', 'color', 'notes'].map((k) => [k, f[k].value]));
+      if (f.parent_id) b.parent_id = f.parent_id.value || null;
       if (c) await api('PATCH', `/api/clients/${c.id}`, b); else await api('POST', '/api/clients', b);
       await refresh(); toast(c ? 'Cliente atualizado' : 'Cliente criado');
     } });
@@ -377,7 +398,7 @@ async function patchPost(id, body) {
 }
 
 function newPost(clientId) {
-  const opts = S.clients.map((c) => `<option value="${c.id}" ${c.id === clientId ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+  const opts = clientTree().map(({ c, sub }) => `<option value="${c.id}" ${c.id === clientId ? 'selected' : ''}>${sub ? '\u00a0\u00a0\u00a0↳ ' : ''}${esc(c.name)}</option>`).join('');
   modal({ title: 'Novo post', wide: true, submit: 'Criar post', body: `<div class="fields">
     <label class="f full">Título<input class="input" name="title" required placeholder="Ex.: Dica da semana"></label>
     <label class="f">Cliente<select class="input" name="client_id" required>${opts}</select></label>
@@ -508,7 +529,7 @@ root.addEventListener('click', async (e) => {
         onReady: (f, close) => f.addEventListener('click', (ev) => { const r = ev.target.closest('[data-pid]'); if (r) { close(); openPost(r.dataset.pid); } }) });
     }
     if (a === 'user') return userForm(el.dataset.id && user(el.dataset.id));
-    if (a === 'client') return clientForm(el.dataset.id && client(el.dataset.id));
+    if (a === 'client') return clientForm(el.dataset.id && client(el.dataset.id), el.dataset.parent);
   } catch (err) { toast(err.message); }
 });
 // Botões de ação dentro da gaveta e de modais (fora do #root)

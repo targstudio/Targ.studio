@@ -16,10 +16,10 @@ const users = [
   { id: 'u4', name: 'Carla Dias', email: 'carla@targ.studio', role: 'member', job_title: 'Redação', color: '#b83f73', active: 1 },
 ];
 const clients = [
-  { id: 'c1', name: 'Clínica Bem Viver', color: '#2f8f83', instagram: '@clinicabemviver', linkedin: 'Clínica Bem Viver', whatsapp: '5585999990001', approval_token: 'bemviver7k2', notes: 'Tom acolhedor, evitar termos técnicos.', active: 1 },
+  { id: 'c1', name: 'Grupo Bem Viver', color: '#2f8f83', instagram: '@clinicabemviver', linkedin: 'Clínica Bem Viver', whatsapp: '5585999990001', approval_token: 'bemviver7k2', notes: 'Tom acolhedor, evitar termos técnicos.', active: 1 },
   { id: 'c2', name: 'Café Aroma da Serra', color: '#a5532a', instagram: '@aromadaserra', linkedin: '', whatsapp: '5585999990002', approval_token: 'aroma3x9', notes: '', active: 1 },
   { id: 'c3', name: 'Construtora Horizonte', color: '#2a63c4', instagram: '@horizonteconstrutora', linkedin: 'Construtora Horizonte', whatsapp: '5585999990003', approval_token: 'horizonte5q1', notes: 'Prioridade LinkedIn.', active: 1 },
-  { id: 'c4', name: 'Studio Pilates Ser', color: '#b83f73', instagram: '@pilatesser', linkedin: '', whatsapp: '5585999990004', approval_token: 'pilates8m4', notes: '', active: 1 },
+  { id: 'c4', name: 'Studio Pilates Ser', parent_id: 'c1', color: '#b83f73', instagram: '@pilatesser', linkedin: '', whatsapp: '5585999990004', approval_token: 'pilates8m4', notes: '', active: 1 },
 ];
 const members = [
   ['c1', 'u2'], ['c1', 'u3'], ['c1', 'u4'], ['c2', 'u2'], ['c2', 'u3'], ['c3', 'u2'], ['c3', 'u4'], ['c4', 'u3'], ['c4', 'u4'],
