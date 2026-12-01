@@ -1,6 +1,10 @@
 name = "targ-studio"
 main = "src/index.ts"
 compatibility_date = "2025-09-01"
+workers_dev = true
+
+[observability]
+enabled = true
 
 [vars]
 TIMEZONE = "America/Sao_Paulo"
