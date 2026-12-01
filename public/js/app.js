@@ -20,7 +20,7 @@ const user = (id) => S.users.find((u) => u.id === id);
 const isAdmin = () => S.me?.role === 'admin';
 // Login de cliente: vê só as próprias contas, cria e edita ideias no Brainstorm e aprova o que está Em aprovação
 const isClient = () => S.me?.kind === 'cliente';
-const CLIENT_TAB_IDS = ['geral', 'kanban', 'calendario', 'cronograma', 'lista'];
+const CLIENT_TAB_IDS = ['geral', 'kanban', 'calendario', 'cronograma', 'lista', 'marca'];
 // Equipe da agência (sem os logins de cliente), etiquetas e checklist do card
 const teamUsers = () => S.users.filter((u) => u.active && u.kind !== 'cliente');
 const labelsOf = (p) => (Array.isArray(p.labels) ? p.labels : []);
@@ -42,7 +42,7 @@ function parseRoute() {
   const h = location.hash.replace(/^#/, '') || 'inicio';
   if (h.startsWith('aprovar-')) return { name: 'aprovar', arg: h.slice(8) };
   if (h.startsWith('cliente-')) {
-    const m = h.slice(8).match(/^(.*?)(?:-(geral|cronograma|editorial|kanban|calendario|lista))?$/);
+    const m = h.slice(8).match(/^(.*?)(?:-(geral|cronograma|editorial|marca|kanban|calendario|lista))?$/);
     return { name: 'cliente', arg: m[1], tab: m[2] };
   }
   return { name: h };
@@ -69,6 +69,8 @@ function route() {
   if (r.name === 'aprovar') return renderApproval(r.arg);
   if (!S.me) return renderLogin();
   S.route = r.name; S.menu = false;
+  // Equipe (sem ser admin) começa o dia na própria fila
+  if (!location.hash && !isClient() && !isAdmin()) S.route = 'meudia';
   if (isClient() && !['inicio', 'cliente', 'calendario', 'aprovacoes'].includes(r.name)) S.route = 'inicio';
   if (r.name === 'cliente') { if (S.clientId !== r.arg) { S.filter = null; S.tab = 'geral'; } S.clientId = r.arg; if (r.tab) S.tab = r.tab; if (isClient() && !CLIENT_TAB_IDS.includes(S.tab)) S.tab = 'geral'; }
   render();
@@ -114,6 +116,7 @@ function shell(title, subtitle, content, right = '') {
         ${navItem('aprovacoes', 'checkc', 'Para aprovar', waiting)}
         ${navItem('calendario', 'cal', 'Calendário')}` : `
         <h6>Painel</h6>
+        ${navItem('meudia', 'sun', 'Meu dia', myDayCount())}
         ${navItem('inicio', 'chart', 'Visão geral')}
         ${navItem('clientes', 'brief', 'Clientes e grupos', lateClients)}
         <h6>Planejamento</h6>
@@ -121,6 +124,7 @@ function shell(title, subtitle, content, right = '') {
         ${navItem('calendario', 'cal', 'Calendário')}
         ${navItem('aprovacoes', 'checkc', 'Aprovações', waiting, true)}
         ${navItem('lembretes', 'bell', 'Lembretes', toPost)}
+        ${navItem('carga', 'load', 'Carga da equipe')}
         ${isAdmin() ? `<h6>Administração</h6>${navItem('equipe', 'users', 'Equipe e acessos')}` : ''}`}
       </nav>
       <div class="side-foot">${avatar(S.me.name, S.me.color)}<div><b>${esc(S.me.name)}</b><br><small>${isClient() ? 'Cliente' : isAdmin() ? 'Administrador' : 'Equipe'}</small></div>
@@ -137,7 +141,7 @@ const band = (ic, title, body, { sub = '', acts = '' } = {}) => `<section class=
 const datePill = () => `<div class="datepill">${icon('cal')}${fmtLong(S.today)}</div>`;
 
 function render() {
-  const views = { inicio: viewHome, calendario: viewCalendarAll, aprovacoes: viewApprovals, cliente: viewClient, equipe: viewTeam, clientes: viewClients, prazos: viewDeadlines, lembretes: viewReminders };
+  const views = { meudia: viewMyDay, carga: viewLoad, inicio: viewHome, calendario: viewCalendarAll, aprovacoes: viewApprovals, cliente: viewClient, equipe: viewTeam, clientes: viewClients, prazos: viewDeadlines, lembretes: viewReminders };
   (views[S.route] || viewHome)();
 }
 
@@ -283,9 +287,9 @@ function itemRow(it, showClient = true) {
 }
 
 // Lembretes de postagem: posts aprovados pelo cliente que a social media precisa postar na data combinada
-function toPostList(clientId) {
+function toPostList(clientId, userId = null) {
   const ids = clientId ? groupIds(client(clientId)) : null;
-  return S.posts.filter((p) => p.status === 'agendado' && (!ids || ids.includes(p.client_id)))
+  return S.posts.filter((p) => p.status === 'agendado' && (!ids || ids.includes(p.client_id)) && (!userId || p.social_id === userId || p.assignee_id === userId))
     .sort((a, b) => (a.publish_at || '9').localeCompare(b.publish_at || '9'));
 }
 function postRow(p, showClient) {
@@ -296,8 +300,8 @@ function postRow(p, showClient) {
       <small>${day ? `<span class="rem-date ${a?.tone || 'muted'}">${esc(late ? 'Atrasado · ' + relDay(day) : relDay(day))} · ${esc(p.publish_at.slice(11, 16))}</span>` : '<span class="rem-date muted">Sem data</span>'}${showClient ? `<span><i class="cdot" style="background:${esc(p.client_color)}"></i> ${esc(p.client_name)}</span>` : ''}${p.assignee_name ? `<span>${esc(p.assignee_name)}</span>` : ''}</small></div>
     <span class="rem-acts">${a && a.tone !== 'ok' ? tag(a) : ''}<button class="btn primary sm" data-act="status" data-s="publicado" data-id="${p.id}">${icon('check')}Postado</button></span></li>`;
 }
-function remindersPanel({ clientId = null, limit = 8, full = false } = {}) {
-  const list = toPostList(clientId);
+function remindersPanel({ clientId = null, limit = 8, full = false, userId = null } = {}) {
+  const list = toPostList(clientId, userId);
   const shown = full ? list : list.slice(0, limit);
   const showClient = !clientId || subsOf(clientId).length > 0;
   return `<section class="card rem"><div class="rem-head"><h3>${icon('bell')}Lembretes de postagem</h3>${!full && list.length > limit ? `<a href="#lembretes" class="btn ghost sm">Ver todos (${list.length})</a>` : ''}</div>
@@ -370,6 +374,123 @@ function viewReminders() {
   shell('Lembretes de postagem', 'Tudo o que o cliente já aprovou e a social media precisa postar no prazo', `<section class="card rem" style="max-width:900px">${body || `<div class="empty-ok">${icon('checkc')}Nenhum post aprovado esperando postagem.</div>`}</section>`);
 }
 
+// ---------- Meu dia: painel pessoal (fila do designer ou da social media) ----------
+const STAGE_TASK = { ideia: 'Desenvolver a ideia', briefing: 'Escrever a copy e o briefing', design: 'Criar a arte', aprovacao: 'Acompanhar a aprovação', agendado: 'Postar', publicado: 'Postado' };
+const openMine = (uid) => S.posts.filter((p) => p.assignee_id === uid && p.status !== 'publicado');
+const myDayCount = () => openMine(S.me.id).filter((p) => { const d = taskDate(p); return d && d <= S.today; }).length;
+const nowHour = () => +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', hour: 'numeric', hourCycle: 'h23' }).format(new Date());
+const isoWeek = (s) => { const d = new Date(s + 'T12:00:00Z'); const wd = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - wd + 3); const y = new Date(Date.UTC(d.getUTCFullYear(), 0, 4)); return 1 + Math.round(((d - y) / 864e5 - 3 + ((y.getUTCDay() + 6) % 7)) / 7); };
+function dueChip(p) {
+  const d = taskDate(p);
+  if (!d) return '<span class="due none">Sem data</span>';
+  const n = dayDiff(S.today, d);
+  const time = p.status === 'agendado' && p.publish_at ? ` ${p.publish_at.slice(11, 16)}` : '';
+  return `<span class="due ${n < 0 ? 'late' : n === 0 ? 'today' : n === 1 ? 'tom' : ''}">${n < 0 ? `Atrasado ${-n}d` : esc(relDay(d))}${time}</span>`;
+}
+function taskRow(p, { who = true } = {}) {
+  const cl = checklistOf(p); const done = cl.filter((x) => x.ok).length;
+  const a = primaryAlert(p, S.today);
+  return `<div class="task${a?.code === 'aprovacao_parada' ? ' stalled' : ''}" data-act="open" data-id="${p.id}">
+    <i class="st" style="--sc:${STATUS_COLOR[p.status]}" title="${esc(STATUS_LABEL[p.status])}"></i>
+    <div class="t"><b>${esc(p.title)}</b><small><i class="cdot" style="background:${esc(p.client_color)}"></i> ${esc(p.client_name)} · ${esc(STAGE_TASK[p.status])}${who && p.assignee_name ? ` · ${esc(p.assignee_name.split(' ')[0])}` : ''}</small></div>
+    <span class="tk-meta">${labelsOf(p).slice(0, 3).map((l) => `<i class="ldot" style="background:${labelColor(l)}" title="${esc(l)}"></i>`).join('')}
+      ${cl.length ? `<span class="ck${done === cl.length ? ' full' : ''}" title="Checklist">${icon('checkc')}${done}/${cl.length}</span>` : ''}${p.comment_count ? `<span>${icon('msg')}${p.comment_count}</span>` : ''}</span>
+    ${dueChip(p)}</div>`;
+}
+const panel = (title, body, { acts = '', cls = '' } = {}) => `<section class="card dpanel ${cls}"><div class="dp-head"><h3>${title}</h3>${acts}</div>${body}</section>`;
+const emptyLine = (t) => `<div class="empty-ok">${icon('checkc')}${t}</div>`;
+
+function viewMyDay() {
+  if (isClient()) return go('inicio');
+  const who = (isAdmin() && S.dayUser && user(S.dayUser)) || S.me;
+  const first = esc(who.name.split(' ')[0]);
+  const area = who.area;
+  const mine = openMine(who.id).sort((a, b) => (taskDate(a) || '9').localeCompare(taskDate(b) || '9'));
+  const late = mine.filter((p) => taskDate(p) && taskDate(p) < S.today);
+  const today = mine.filter((p) => taskDate(p) === S.today);
+  const next = mine.filter((p) => !taskDate(p) || taskDate(p) > S.today);
+  const weekAgo = addDays(S.today, -7);
+  const delivered = S.posts.filter((p) => area === 'design'
+    ? p.designer_id === who.id && ['aprovacao', 'agendado', 'publicado'].includes(p.status) && (p.updated_at || '').slice(0, 10) >= weekAgo
+    : p.social_id === who.id && p.status === 'publicado' && p.publish_at && p.publish_at.slice(0, 10) >= weekAgo && p.publish_at.slice(0, 10) <= S.today);
+  const withClient = S.posts.filter((p) => p.status === 'aprovacao' && (p.social_id === who.id || (!p.social_id && isAdmin() && who.id === S.me.id)));
+  const coming = S.posts.filter((p) => p.designer_id === who.id && ['ideia', 'briefing'].includes(p.status)).sort((a, b) => (a.design_due || '9').localeCompare(b.design_due || '9'));
+  const tabs = [['hoje', 'Para hoje', [...late, ...today]], ['proximos', 'Próximos', next], ['entregues', area === 'design' ? 'Entregues (7 dias)' : 'Postados (7 dias)', delivered]];
+  const cur = tabs.find((t) => t[0] === S.dayTab) || tabs[0];
+  const greet = nowHour() < 12 ? 'Bom dia' : nowHour() < 18 ? 'Boa tarde' : 'Boa noite';
+  // Avisos: o que é dos meus cards e trava o meu trabalho (design atrasado avisa a social media)
+  const watch = area === 'design' ? ['design_atrasado', 'design_hoje', 'design_amanha'] : ['design_atrasado', 'design_hoje', 'aprovacao_parada', 'publicacao_atrasada', 'postar_hoje', 'atrasado'];
+  const involved = S.posts.filter((p) => p.status !== 'publicado' && (p.social_id === who.id || p.designer_id === who.id || p.assignee_id === who.id));
+  const notices = involved.map((p) => ({ p, a: postAlerts(p, S.today).find((x) => watch.includes(x.code)) })).filter((x) => x.a)
+    .sort((x, y) => x.a.priority - y.a.priority).slice(0, 8);
+  const noticeRow = ({ p, a }) => { const other = a.code.startsWith('design') && p.designer_id !== who.id ? user(p.designer_id) : null;
+    return `<div class="nt" data-act="open" data-id="${p.id}">${tag(a)}<div class="t"><b>${esc(p.title)}</b><small>${esc(p.client_name)}${other ? ` · com ${esc(other.name.split(' ')[0])}` : ''}</small></div>${a.code === 'aprovacao_parada' ? `<button class="btn soft sm" data-act="cobrar" data-id="${p.id}">${icon('wa')}Cobrar</button>` : ''}</div>`; };
+  // Semana: quantos cards meus vencem em cada um dos próximos 7 dias
+  const days = Array.from({ length: 7 }, (_, i) => addDays(S.today, i));
+  const perDay = days.map((d) => mine.filter((p) => taskDate(p) === d).length);
+  perDay[0] += late.length;
+  const max = Math.max(3, ...perDay);
+  const week = `<div class="wk">${days.map((d, i) => `<div class="wk-d${i === 0 ? ' now' : ''}" title="${esc(fmtLong(d))}: ${perDay[i]} ${perDay[i] === 1 ? 'card' : 'cards'}${i === 0 && late.length ? ` (${late.length} atrasados)` : ''}"><b>${perDay[i] || ''}</b><i style="height:${(perDay[i] / max) * 100}%"></i><span>${i === 0 ? 'Hoje' : wdShort(d)}</span></div>`).join('')}</div>`;
+  const myClients = [...new Set(involved.map((p) => p.client_id))].map(client).filter(Boolean)
+    .map((c) => ({ c, n: involved.filter((p) => p.client_id === c.id).length, st: clientStats(c) })).sort((a, b) => HEALTH_ORDER[a.st.health] - HEALTH_ORDER[b.st.health] || b.n - a.n);
+  const pick = isAdmin() ? `<label class="who-pick">Ver o dia de<select class="input" data-dayuser>${teamUsers().map((u) => `<option value="${u.id}" ${u.id === who.id ? 'selected' : ''}>${u.id === S.me.id ? 'Mim' : esc(u.name)}${u.area ? ` · ${esc(AREA_LABEL[u.area])}` : ''}</option>`).join('')}</select></label>` : '';
+  const main = area === 'design'
+    ? panel(`${icon('img')}Chegando para você`, coming.length ? `<div class="tasks">${coming.map((p) => taskRow({ ...p }, { who: false }).replace(dueChip(p), p.design_due ? `<span class="due">Design ${esc(relDay(p.design_due))}</span>` : '<span class="due none">Sem prazo</span>')).join('')}</div>` : emptyLine('Nada em Brainstorm ou Copy para você ainda.'))
+    : panel(`${icon('checkc')}Com o cliente`, withClient.length ? `<div class="tasks">${withClient.sort((a, b) => (a.approval_requested_at || '').localeCompare(b.approval_requested_at || '')).map((p) => taskRow(p, { who: false })).join('')}</div>` : emptyLine('Nenhum post esperando o cliente.'),
+      { acts: withClient.length ? '<a class="btn ghost sm" href="#aprovacoes">Ver aprovações</a>' : '' });
+  shell(isMe(who) ? 'Meu dia' : `Dia de ${first}`, '', `<div class="day-hero">
+      <p>${esc(fmtLong(S.today))} · semana ${isoWeek(S.today)}</p>
+      <h2>${isMe(who) ? `${greet}, ${first}!` : `Fila de ${esc(who.name)}`}</h2>
+      ${area ? `<span class="area-tag">${esc(AREA_LABEL[area])}</span>` : ''}
+      <div class="day-sum">
+        <button data-act="daytab" data-t="hoje"><b>${today.length}</b>para hoje</button>
+        <button data-act="daytab" data-t="hoje" class="${late.length ? 'bad' : ''}"><b>${late.length}</b>${late.length === 1 ? 'atrasado' : 'atrasados'}</button>
+        <button data-act="daytab" data-t="entregues"><b>${delivered.length}</b>${area === 'design' ? 'entregues' : 'postados'} na semana</button>
+        ${area === 'design' ? `<span><b>${coming.length}</b>chegando</span>` : `<a href="#aprovacoes"><b>${withClient.length}</b>com o cliente</a>`}
+      </div></div>
+    <div class="day-grid">
+      ${panel(`${icon(area === 'design' ? 'img' : 'list')}${area === 'design' ? 'Minha fila de design' : 'Minhas tarefas'}`,
+        `<div class="tabs sm" role="tablist">${tabs.map(([id, l, list]) => `<button role="tab" class="${cur[0] === id ? 'on' : ''}" data-act="daytab" data-t="${id}" aria-selected="${cur[0] === id}">${l} <b>${list.length}</b></button>`).join('')}</div>
+        ${cur[2].length ? `<div class="tasks">${cur[2].map((p) => taskRow(p, { who: false })).join('')}</div>` : emptyLine(cur[0] === 'hoje' ? 'Nada vencendo hoje. Bom momento para adiantar os próximos.' : cur[0] === 'proximos' ? 'Nenhum card futuro com você.' : 'Nada entregue nos últimos 7 dias ainda.')}`,
+        { acts: `<button class="btn primary sm" data-act="new">${icon('plus')}Novo post</button>`, cls: 'wide' })}
+      ${panel(`${icon('alert')}Avisos para ${isMe(who) ? 'você' : first}`, notices.length ? `<div class="nts">${notices.map(noticeRow).join('')}</div>` : emptyLine('Nenhum atraso nos seus cards.'))}
+      ${main}
+      ${area === 'design' ? '' : remindersPanel({ limit: 5, userId: who.id })}
+      ${panel(`${icon('cal')}Minha semana`, `${week}<p class="demo-note" style="margin:8px 0 0">Cards seus que vencem em cada dia. Hoje inclui os atrasados.</p>`)}
+      ${panel(`${icon('brief')}Meus clientes`, myClients.length ? `<div class="mycl">${myClients.map(({ c, n, st }) => `<a href="#cliente-${esc(c.id)}-kanban" class="mc">${logoBox(c, 34)}<span class="t"><b>${esc(c.name)}</b><small>${n} ${n === 1 ? 'card' : 'cards'} com ${isMe(who) ? 'você' : first}</small></span><span class="tag ${HEALTH[st.health][0]}"><span>${HEALTH[st.health][1]}</span></span></a>`).join('')}</div>` : emptyLine('Nenhum cliente com cards seus.'))}
+    </div>`, pick);
+}
+const isMe = (u) => u.id === S.me.id;
+
+// ---------- Carga da equipe ----------
+function viewLoad() {
+  if (isClient()) return go('inicio');
+  const open = S.posts.filter((p) => p.status !== 'publicado');
+  const days = Array.from({ length: 14 }, (_, i) => addDays(S.today, i));
+  const stages = STATUSES.filter((s) => s.id !== 'publicado');
+  const rows = teamUsers().map((u) => ({ u, list: open.filter((p) => p.assignee_id === u.id) }));
+  const none = open.filter((p) => !p.assignee_id || !user(p.assignee_id));
+  const avg = rows.length ? rows.reduce((n, r) => n + r.list.length, 0) / rows.length : 0;
+  const max = Math.max(1, ...rows.map((r) => r.list.length));
+  const heat = (n) => (n ? `color-mix(in srgb, var(--purple-strong) ${Math.min(90, 18 + n * 22)}%, var(--surface))` : 'transparent');
+  const row = ({ u, list }) => {
+    const late = list.filter((p) => taskDate(p) && taskDate(p) < S.today).length;
+    const week = list.filter((p) => { const d = taskDate(p); return d && d >= S.today && d < addDays(S.today, 7); }).length;
+    const level = list.length >= Math.max(4, avg * 1.5) ? ['danger', 'Muita carga'] : list.length === 0 ? ['ok', 'Livre'] : null;
+    return `<tr class="click" data-act="dayof" data-id="${u.id}" title="Ver a fila de ${esc(u.name)}">
+      <th class="ld-name"><span>${avatar(u.name, u.color, true)}<span><b>${esc(u.name)}</b><small>${esc(u.area ? AREA_LABEL[u.area] : u.job_title || 'Equipe')}</small></span></span></th>
+      <td class="ld-bar"><div class="ld-bi"><div class="sbar" style="width:${(list.length / max) * 100}%">${stages.map((s) => { const n = list.filter((p) => p.status === s.id).length; return n ? `<i style="flex:${n};background:${STATUS_COLOR[s.id]}" title="${esc(s.label)}: ${n}"></i>` : ''; }).join('')}</div><b>${list.length}</b>${level ? `<span class="tag ${level[0]}"><span>${level[1]}</span></span>` : ''}</div></td>
+      <td class="ld-n ${late ? 'bad' : ''}">${late}</td><td class="ld-n">${week}</td>
+      ${days.map((d) => { const n = list.filter((p) => taskDate(p) === d).length; const wd = new Date(d + 'T12:00:00Z').getUTCDay(); return `<td class="hc${wd === 0 || wd === 6 ? ' wkd' : ''}"><span style="background:${heat(n)};color:${n >= 2 ? '#fff' : 'inherit'}" title="${esc(fmtLong(d))}: ${n}">${n || ''}</span></td>`; }).join('')}</tr>`;
+  };
+  shell('Carga da equipe', 'Quantos cards estão com cada pessoa agora, por etapa, e quando eles vencem', `
+    <section class="card"><div class="tbl-wrap ld-wrap"><table class="ld"><thead><tr><th>Pessoa</th><th>Cards com a pessoa</th><th>Atrasados</th><th>Próx. 7 dias</th>${days.map((d) => `<th class="hc${d === S.today ? ' is-today' : ''}"><small>${d === S.today ? 'Hoje' : wdShort(d)}</small>${+d.slice(8)}</th>`).join('')}</tr></thead>
+      <tbody>${rows.sort((a, b) => b.list.length - a.list.length).map(row).join('')}</tbody></table></div>
+      <div class="legend" style="margin-top:12px">${stages.map((s) => `<span><i style="background:${STATUS_COLOR[s.id]}"></i>${s.label}</span>`).join('')}<span class="demo-note">Os quadradinhos mostram quantos cards de cada pessoa vencem no dia. Clique numa pessoa para ver a fila dela.</span></div></section>
+    ${none.length ? `<section class="card"><h3>${icon('alert')}Sem responsável (${none.length})</h3><p class="demo-note" style="margin:-4px 0 8px">Defina a social media e o designer destes cards para eles entrarem na fila de alguém.</p><div class="tasks">${none.map((p) => taskRow(p, { who: false })).join('')}</div></section>` : ''}`,
+    datePill());
+}
+
 // ---------- Calendário (geral ou do cliente) ----------
 function monthOf() { return S.month || S.today.slice(0, 7); }
 function calendar(posts, { showClient }) {
@@ -426,7 +547,7 @@ function viewCalendarAll() {
 }
 
 // ---------- Ambiente do cliente ----------
-const CLIENT_TABS = [['geral', 'chart', 'Visão geral'], ['cronograma', 'gantt', 'Cronograma'], ['editorial', 'book', 'Editorial'], ['calendario', 'cal', 'Calendário'], ['kanban', 'board', 'Kanban'], ['lista', 'list', 'Lista']];
+const CLIENT_TABS = [['geral', 'chart', 'Visão geral'], ['cronograma', 'gantt', 'Cronograma'], ['editorial', 'book', 'Editorial'], ['marca', 'palette', 'Marca'], ['calendario', 'cal', 'Calendário'], ['kanban', 'board', 'Kanban'], ['lista', 'list', 'Lista']];
 function viewClient() {
   const c = client(S.clientId);
   if (!c) { shell('Cliente não encontrado', '', `<p>Este cliente não existe ou você não tem acesso.</p><a class="btn soft" href="#clientes">Ver clientes</a>`); return; }
@@ -439,6 +560,7 @@ function viewClient() {
   else if (S.tab === 'lista') body = listView(posts);
   else if (S.tab === 'cronograma') body = timeline(posts, subs.length > 0);
   else if (S.tab === 'editorial') body = editorialView(c, posts);
+  else if (S.tab === 'marca') body = brandView(c);
   else body = isClient() ? clientOverviewForClient(c, posts, subs) : clientOverview(c, posts, subs);
   const handles = [parent && `<span>${icon('brief')}<a href="#cliente-${esc(parent.id)}">${esc(parent.name)}</a></span>`, subs.length && `<span>${icon('brief')}Grupo · ${subs.length} ${subs.length === 1 ? 'unidade' : 'unidades'}</span>`, c.instagram && `<span>${icon('ig')}${esc(c.instagram)}</span>`, c.linkedin && `<span>${icon('li')}${esc(c.linkedin)}</span>`].filter(Boolean).join('');
   const [tone, hl] = HEALTH[clientStats(c).health];
@@ -753,7 +875,7 @@ function newIdea(clientId) {
     } });
 }
 const templatesFor = (clientId) => S.templates.filter((t) => !t.client_id || t.client_id === clientId || t.client_id === client(clientId)?.parent_id);
-function newPost(clientId) {
+function newPost(clientId, tplId = null) {
   if (isClient()) return newIdea(clientId);
   const opts = clientTree().map(({ c, sub }) => `<option value="${c.id}" ${c.id === clientId ? 'selected' : ''}>${sub ? '   ↳ ' : ''}${esc(c.name)}</option>`).join('');
   const designers = teamUsers().filter((u) => u.area === 'design');
@@ -773,12 +895,14 @@ function newPost(clientId) {
     <div class="full toggles">${PLATFORMS.map((p) => `<label><input type="checkbox" name="platforms" value="${p.id}" ${p.id === 'instagram' ? 'checked' : ''}>${icon(PLATFORM_ICON[p.id])}${p.label}</label>`).join('')}</div></div>`,
     onReady: (f) => {
       f.client_id.addEventListener('change', () => { f.tpl.innerHTML = tplOpts(f.client_id.value); });
-      f.tpl.addEventListener('change', () => {
+      const apply = () => {
         const t = S.templates.find((x) => x.id === f.tpl.value); if (!t) return;
         if (t.data.title) f.title.value = t.data.title;
         f.format.value = t.data.format || 'feed';
         f.querySelectorAll('[name=platforms]').forEach((x) => { x.checked = (t.data.platforms || []).includes(x.value); });
-      });
+      };
+      f.tpl.addEventListener('change', apply);
+      if (tplId) { f.tpl.value = tplId; apply(); setTimeout(() => f.title.focus()); }
     },
     onSubmit: async (f) => {
       const t = S.templates.find((x) => x.id === f.tpl.value)?.data;
@@ -787,6 +911,83 @@ function newPost(clientId) {
         ...(t ? { caption: t.caption, briefing: t.briefing, labels: t.labels, checklist: t.checklist } : { checklist: defaultChecklist(f.format.value) }) };
       const { post } = await api('POST', '/api/posts', b);
       S.posts.push(post); render(); toast('Post criado'); openPost(post.id);
+    } });
+}
+
+// ---------- Biblioteca de marca do cliente ----------
+async function loadBrandFiles(cid) {
+  S.brandFiles[cid] = 'loading';
+  try { S.brandFiles[cid] = (await api('GET', `/api/clients/${cid}/brand-files`)).files; } catch { S.brandFiles[cid] = []; }
+  if (S.route === 'cliente' && S.clientId === cid && S.tab === 'marca') render();
+}
+const brandUrl = (f) => (DEMO ? f.url : `/api/brand-files/${f.id}`);
+function brandView(c) {
+  const b = brandOf(c); const ed = edOf(c); const team = !isClient();
+  if (S.brandFiles[c.id] === undefined) loadBrandFiles(c.id);
+  const files = Array.isArray(S.brandFiles[c.id]) ? S.brandFiles[c.id] : [];
+  const loading = !Array.isArray(S.brandFiles[c.id]);
+  const del = (f) => (team ? `<button type="button" class="icon-btn sm bf-del" data-act="bfdel" data-id="${f.id}" aria-label="Excluir ${esc(f.filename)}">${icon('trash')}</button>` : '');
+  const up = (kind, label, accept) => (team ? `<label class="btn line sm">${icon('plus')}${label}<input type="file" accept="${accept}" hidden data-brandup="${kind}"></label>` : '');
+  const logos = files.filter((f) => f.kind === 'logo');
+  const others = files.filter((f) => f.kind !== 'logo');
+  const tpls = templatesFor(c.id);
+  return `<div class="brand-grid">
+    <section class="card"><div class="dp-head"><h3>${icon('img')}Logos</h3>${up('logo', 'Enviar logo', 'image/*')}</div>
+      ${loading ? '<p class="demo-note">Carregando…</p>' : logos.length ? `<div class="logos">${logos.map((f) => `<figure class="logo-box"><a href="${esc(brandUrl(f))}" target="_blank" rel="noopener" download="${esc(f.filename)}"><img src="${esc(brandUrl(f))}" alt="${esc(f.filename)}"></a><figcaption><span>${esc(f.filename)}</span>${del(f)}</figcaption></figure>`).join('')}</div>` : '<p class="demo-note">Nenhum logo enviado ainda.</p>'}</section>
+    <section class="card"><div class="dp-head"><h3>${icon('palette')}Cores</h3>${team ? `<button class="btn line sm" data-act="brandedit" data-client="${esc(c.id)}">Editar marca</button>` : ''}</div>
+      ${b.cores?.length ? `<div class="swatches">${b.cores.map((x) => `<button type="button" class="swatch" data-act="copyhex" data-hex="${esc(x.hex)}" title="Copiar ${esc(x.hex)}"><i style="background:${esc(x.hex)}"></i><b>${esc(x.nome || 'Cor')}</b><small>${esc(x.hex)}</small></button>`).join('')}</div><p class="demo-note" style="margin:8px 0 0">Toque numa cor para copiar o código.</p>` : '<p class="demo-note">Nenhuma cor cadastrada.</p>'}
+      <h4 class="bh">Fontes</h4>${b.fontes?.length ? `<div class="fonts">${b.fontes.map((x) => `<div><small>${esc(x.uso || 'Fonte')}</small><b>${esc(x.nome)}</b></div>`).join('')}</div>` : '<p class="demo-note">Nenhuma fonte cadastrada.</p>'}</section>
+    <section class="card"><h3>${icon('msg')}Tom de voz e cuidados</h3>
+      <div class="about"><div class="wide"><small>Tom de voz</small><p>${esc(ed.tom || 'Não definido.')}</p></div>
+      <div><small>Faça</small><p>${esc(b.faca || '—')}</p></div><div><small>Evite</small><p>${esc(b.evite || '—')}</p></div></div></section>
+    <section class="card"><div class="dp-head"><h3>${icon('link')}Arquivos e links</h3>${up('arquivo', 'Enviar arquivo', '*/*')}</div>
+      ${others.length ? `<div class="list">${others.map((f) => `<div class="list-row bf-row"><a class="t" href="${esc(brandUrl(f))}" target="_blank" rel="noopener" download="${esc(f.filename)}"><b>${esc(f.filename)}</b><small>${esc(fmtShort(f.created_at))} · ${Math.max(1, Math.round(f.size / 1024))} KB</small></a>${del(f)}</div>`).join('')}</div>` : loading ? '' : '<p class="demo-note">Manual da marca, fontes, fotos de produto…</p>'}
+      ${linkList(b.links)}</section>
+    ${team ? `<section class="card wide"><div class="dp-head"><div><h3>${icon('repeat')}Modelos de card</h3><p class="demo-note" style="margin:2px 0 0">Para posts recorrentes: criam o card já com formato, copy, briefing, etiquetas e checklist.</p></div><button class="btn primary sm" data-act="tplnew" data-client="${esc(c.id)}">${icon('plus')}Novo modelo</button></div>
+      ${tpls.length ? `<div class="list">${tpls.map((t) => `<div class="list-row tpl-row"><div class="t"><b>${esc(t.name)}</b><small>${esc(FORMAT_LABEL[t.data.format] || '')}${t.data.platforms?.length ? ' · ' + t.data.platforms.map((x) => PLATFORMS.find((y) => y.id === x)?.label).join(', ') : ''} · ${t.client_id ? 'só este cliente' : 'todos os clientes'}${t.data.checklist?.length ? ` · checklist de ${t.data.checklist.length} itens` : ''}</small></div>
+        ${(t.data.labels || []).map((l) => labelChip(l)).join('')}<button class="btn soft sm" data-act="tpluse" data-client="${esc(c.id)}" data-id="${t.id}">${icon('plus')}Usar</button><button class="btn ghost sm" data-act="tpldel" data-id="${t.id}">${icon('trash')}</button></div>`).join('')}</div>` : '<p class="demo-note">Nenhum modelo ainda. Crie aqui ou use "Virar modelo" dentro de um card.</p>'}</section>` : ''}
+  </div>`;
+}
+function brandForm(c) {
+  const b = brandOf(c); const ed = edOf(c);
+  modal({ title: `Marca · ${c.name}`, wide: true, body: `<div class="fields">
+    <label class="f full">Cores <small>uma por linha: nome e código. Ex.: Roxo #532C79</small><textarea class="input" name="cores" placeholder="Roxo #532C79&#10;Laranja #CD8737">${esc((b.cores || []).map((x) => `${x.nome} ${x.hex}`).join('\n'))}</textarea></label>
+    <label class="f full">Fontes <small>uma por linha: uso e fonte. Ex.: Títulos: Figtree</small><textarea class="input" name="fontes" placeholder="Títulos: Figtree&#10;Textos: Inter">${esc((b.fontes || []).map((x) => (x.uso ? `${x.uso}: ${x.nome}` : x.nome)).join('\n'))}</textarea></label>
+    <label class="f full">Tom de voz<textarea class="input" name="tom">${esc(ed.tom || '')}</textarea></label>
+    <label class="f">Faça<textarea class="input" name="faca">${esc(b.faca || '')}</textarea></label>
+    <label class="f">Evite<textarea class="input" name="evite">${esc(b.evite || '')}</textarea></label>
+    <label class="f full">Links (manual da marca, pasta do Drive) <small>um por linha</small><textarea class="input" name="links">${esc(b.links || '')}</textarea></label></div>`,
+    onSubmit: async (f) => {
+      const cores = f.cores.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const m = l.match(/#([0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-z])/i) || l.match(/(?:^|\s)([0-9a-f]{6})(?=\s|$)/i); let hex = m ? m[1] : ''; if (hex.length === 3) hex = hex.split('').map((x) => x + x).join(''); return { nome: l.replace(m?.[0] || '', '').trim(), hex: hex ? '#' + hex.toLowerCase() : '' }; });
+      if (cores.some((x) => !x.hex)) throw new Error('Toda cor precisa de um código, como #532C79.');
+      const fontes = f.fontes.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const i = l.indexOf(':'); return i > 0 ? { uso: l.slice(0, i).trim(), nome: l.slice(i + 1).trim() } : { uso: '', nome: l }; });
+      const { brand } = await api('PUT', `/api/clients/${c.id}/brand`, { cores, fontes, faca: f.faca.value, evite: f.evite.value, links: f.links.value });
+      c.brand = brand;
+      if (f.tom.value !== (ed.tom || '')) { const { editorial } = await api('PUT', `/api/clients/${c.id}/editorial`, { ...ed, tom: f.tom.value }); c.editorial = editorial; }
+      render(); toast('Marca salva');
+    } });
+}
+function templateForm(clientId) {
+  const c = client(clientId);
+  modal({ title: 'Novo modelo de card', wide: true, submit: 'Salvar modelo', body: `<div class="fields">
+    <label class="f">Nome do modelo<input class="input" name="name" required placeholder="Ex.: Dica da semana"></label>
+    <label class="f">Vale para<select class="input" name="scope"><option value="${esc(clientId)}">Só ${esc(c?.name)}</option><option value="">Todos os clientes</option></select></label>
+    <label class="f">Título do card<input class="input" name="title" placeholder="Ex.: Dica da semana: "></label>
+    <label class="f">Formato<select class="input" name="format">${FORMATS.map((x) => `<option value="${x.id}">${x.label}</option>`).join('')}</select></label>
+    <div class="full toggles">${PLATFORMS.map((x) => `<label><input type="checkbox" name="platforms" value="${x.id}" ${x.id === 'instagram' ? 'checked' : ''}>${icon(PLATFORM_ICON[x.id])}${x.label}</label>`).join('')}</div>
+    <label class="f">Objetivo<input class="input" name="objetivo"></label>
+    <label class="f">Chamada para ação<input class="input" name="cta"></label>
+    <label class="f full">Copy base<textarea class="input" name="caption"></textarea></label>
+    <label class="f full">Texto da arte<textarea class="input" name="texto_arte"></textarea></label>
+    <label class="f">Etiquetas <small>separe por vírgula</small><input class="input" name="labels" value="Recorrente"></label>
+    <label class="f full">Checklist de entrega <small>um item por linha (vazio = padrão do formato)</small><textarea class="input" name="checklist"></textarea></label></div>`,
+    onSubmit: async (f) => {
+      const lines = f.checklist.value.split('\n').map((x) => x.trim()).filter(Boolean);
+      const { template } = await api('POST', '/api/templates', { name: f.name.value, client_id: f.scope.value || null, data: {
+        title: f.title.value, format: f.format.value, platforms: [...f.querySelectorAll('[name=platforms]:checked')].map((x) => x.value), caption: f.caption.value,
+        briefing: { objetivo: f.objetivo.value, cta: f.cta.value, texto_arte: f.texto_arte.value }, labels: f.labels.value.split(',').map((x) => x.trim()).filter(Boolean),
+        checklist: lines.length ? lines.map((t) => ({ t, ok: false })) : defaultChecklist(f.format.value) } });
+      S.templates.push(template); render(); toast('Modelo salvo');
     } });
 }
 
@@ -1067,6 +1268,14 @@ root.addEventListener('click', async (e) => {
         onReady: (f, close) => f.addEventListener('click', (ev) => { const r = ev.target.closest('[data-pid]'); if (r) { close(); openPost(r.dataset.pid); } }) });
     }
     if (a === 'cardfilter') { S.cardFilter = el.dataset.f; return render(); }
+    if (a === 'daytab') { S.dayTab = el.dataset.t; return render(); }
+    if (a === 'dayof') { S.dayUser = el.dataset.id; S.dayTab = 'hoje'; return go('meudia'); }
+    if (a === 'brandedit') return brandForm(client(el.dataset.client));
+    if (a === 'tplnew') return templateForm(el.dataset.client);
+    if (a === 'tpluse') return newPost(el.dataset.client, el.dataset.id);
+    if (a === 'tpldel') { if (!el.dataset.sure) { el.dataset.sure = '1'; el.textContent = 'Confirmar'; return; } await api('DELETE', `/api/templates/${el.dataset.id}`); S.templates = S.templates.filter((t) => t.id !== el.dataset.id); toast('Modelo excluído'); return render(); }
+    if (a === 'bfdel') { if (!el.dataset.sure) { el.dataset.sure = '1'; el.title = 'Clique de novo para excluir'; el.classList.add('sure'); return; } await api('DELETE', `/api/brand-files/${el.dataset.id}`); delete S.brandFiles[S.clientId]; toast('Arquivo excluído'); return render(); }
+    if (a === 'copyhex') return copyText(el.dataset.hex);
     if (a === 'aprovar') return await review(el.dataset.id, 'aprovar');
     if (a === 'ajustes') { const f = root.querySelector(`[data-ajform="${el.dataset.id}"]`); f.hidden = false; return f.comment.focus(); }
     if (a === 'cell') {
@@ -1095,6 +1304,14 @@ root.addEventListener('submit', async (e) => {
       const c = client(ef.dataset.edform); c.editorial = editorial; toast('Linha editorial salva'); render();
     }
   } catch (err) { toast(err.message); }
+});
+root.addEventListener('change', async (e) => {
+  if (e.target.matches('[data-dayuser]')) { S.dayUser = e.target.value; return render(); }
+  const up = e.target.closest('[data-brandup]');
+  if (up && up.files[0]) {
+    const fd = new FormData(); fd.append('file', up.files[0]); fd.append('kind', up.dataset.brandup);
+    try { toast('Enviando…'); await api('POST', `/api/clients/${S.clientId}/brand-files`, fd); delete S.brandFiles[S.clientId]; toast('Arquivo enviado'); render(); } catch (err) { toast(err.message); }
+  }
 });
 root.addEventListener('input', (e) => {
   if (e.target.id !== 'cq') return;
