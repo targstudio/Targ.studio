@@ -1,14 +1,15 @@
 // Regras de prazo compartilhadas entre o navegador e o Worker (cron).
 // Datas: due_at = 'AAAA-MM-DD' (prazo da etapa atual), publish_at = 'AAAA-MM-DDTHH:MM'.
 
+// Etapas do kanban (iguais para equipe e cliente). Os ids são os do banco original:
+// ideia = Brainstorm, briefing = Copy, agendado = Aprovados, publicado = Postados.
 export const STATUSES = [
-  { id: 'ideia', label: 'Ideia' },
-  { id: 'briefing', label: 'Briefing' },
+  { id: 'ideia', label: 'Brainstorm' },
+  { id: 'briefing', label: 'Copy' },
   { id: 'design', label: 'Design' },
-  { id: 'revisao', label: 'Revisão interna' },
-  { id: 'aprovacao', label: 'Aprovação do cliente' },
-  { id: 'agendado', label: 'Agendado' },
-  { id: 'publicado', label: 'Publicado' },
+  { id: 'aprovacao', label: 'Em aprovação' },
+  { id: 'agendado', label: 'Aprovados' },
+  { id: 'publicado', label: 'Postados' },
 ];
 export const STATUS_LABEL = Object.fromEntries(STATUSES.map((s) => [s.id, s.label]));
 
@@ -31,12 +32,14 @@ export const FORMATS = [
 // e as ações sugeridas para os botões de atenção.
 export const ALERT_TYPES = {
   publicacao_atrasada: { tone: 'danger', priority: 0, actions: ['publicado', 'reagendar'] },
-  publica_hoje: { tone: 'danger', priority: 1, actions: ['agendar', 'abrir'] },
+  publica_hoje: { tone: 'danger', priority: 1, actions: ['cobrar', 'abrir'] },
+  postar_hoje: { tone: 'warn', priority: 1, actions: ['publicado', 'reagendar'] },
   atrasado: { tone: 'danger', priority: 2, actions: ['abrir', 'reagendar'] },
   aprovacao_parada: { tone: 'warn', priority: 3, actions: ['cobrar', 'abrir'] },
   vence_hoje: { tone: 'warn', priority: 4, actions: ['abrir'] },
   aguardando_aprovacao: { tone: 'wait', priority: 5, actions: ['cobrar'] },
   vence_amanha: { tone: 'info', priority: 6, actions: ['abrir'] },
+  postar_amanha: { tone: 'info', priority: 6, actions: ['publicado', 'abrir'] },
   sem_responsavel: { tone: 'muted', priority: 7, actions: ['abrir'] },
   agendado: { tone: 'ok', priority: 8, actions: [] },
   publicado: { tone: 'ok', priority: 9, actions: [] },
@@ -45,10 +48,10 @@ export const ALERT_TYPES = {
 // Filtros exibidos no calendário (agrupam etiquetas parecidas).
 export const ALERT_FILTERS = [
   { id: 'atrasados', label: 'Atrasados', codes: ['publicacao_atrasada', 'atrasado'], tone: 'danger' },
-  { id: 'hoje', label: 'Vence hoje', codes: ['vence_hoje', 'publica_hoje'], tone: 'warn' },
+  { id: 'hoje', label: 'Vence hoje', codes: ['vence_hoje', 'publica_hoje', 'postar_hoje'], tone: 'warn' },
   { id: 'aprovacao', label: 'Aguardando aprovação', codes: ['aguardando_aprovacao', 'aprovacao_parada'], tone: 'wait' },
-  { id: 'amanha', label: 'Vence amanhã', codes: ['vence_amanha'], tone: 'info' },
-  { id: 'ok', label: 'Agendados e publicados', codes: ['agendado', 'publicado'], tone: 'ok' },
+  { id: 'amanha', label: 'Vence amanhã', codes: ['vence_amanha', 'postar_amanha'], tone: 'info' },
+  { id: 'ok', label: 'Aprovados e postados', codes: ['agendado', 'publicado'], tone: 'ok' },
 ];
 
 const DAY = 86400000;
@@ -70,17 +73,22 @@ function make(code, label, extra = {}) {
 export function postAlerts(post, today) {
   const out = [];
   const st = post.status;
-  if (st === 'publicado') return [make('publicado', 'Publicado')];
+  if (st === 'publicado') return [make('publicado', 'Postado')];
   const pubDay = post.publish_at ? post.publish_at.slice(0, 10) : null;
 
+  // Aprovado pelo cliente: o prazo agora é da social media, que precisa postar na data marcada.
+  if (st === 'agendado') {
+    const d = pubDay ? dayDiff(today, pubDay) : null;
+    if (d === null) return [make('agendado', 'Aprovado · sem data')];
+    if (d < 0) return [make('publicacao_atrasada', `Postagem atrasada ${plural(-d, 'dia', 'dias')}`, { days: -d })];
+    if (d === 0) return [make('postar_hoje', 'Postar hoje')];
+    if (d === 1) return [make('postar_amanha', 'Postar amanhã')];
+    return [make('agendado', 'Aprovado')];
+  }
   if (pubDay) {
     const d = dayDiff(today, pubDay);
     if (d < 0) out.push(make('publicacao_atrasada', `Publicação atrasada ${plural(-d, 'dia', 'dias')}`, { days: -d }));
-    else if (d === 0 && st !== 'agendado') out.push(make('publica_hoje', 'Publica hoje · não agendado'));
-  }
-  if (st === 'agendado') {
-    if (!out.length) out.push(make('agendado', 'Agendado'));
-    return out;
+    else if (d === 0) out.push(make('publica_hoje', 'Publica hoje · sem aprovação'));
   }
   if (post.due_at) {
     const d = dayDiff(today, post.due_at);

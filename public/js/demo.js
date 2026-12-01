@@ -14,7 +14,8 @@ const users = [
   { id: 'u2', name: 'Ana Lima', email: 'ana@targ.studio', role: 'member', job_title: 'Design', color: '#cd8737', active: 1 },
   { id: 'u3', name: 'Bruno Costa', email: 'bruno@targ.studio', role: 'member', job_title: 'Social media', color: '#2f8f83', active: 1 },
   { id: 'u4', name: 'Carla Dias', email: 'carla@targ.studio', role: 'member', job_title: 'Redação', color: '#b83f73', active: 1 },
-];
+  { id: 'u5', name: 'Marina (Café Aroma)', email: 'cliente@aromadaserra.com', role: 'member', kind: 'cliente', job_title: '', color: '#a5532a', active: 1 },
+].map((u) => ({ kind: 'equipe', ...u }));
 const clients = [
   { id: 'c1', name: 'Grupo Bem Viver', color: '#2f8f83', instagram: '@clinicabemviver', linkedin: 'Clínica Bem Viver', whatsapp: '5585999990001', approval_token: 'bemviver7k2', notes: 'Tom acolhedor, evitar termos técnicos.', active: 1 },
   { id: 'c2', name: 'Café Aroma da Serra', color: '#a5532a', instagram: '@aromadaserra', linkedin: '', whatsapp: '5585999990002', approval_token: 'aroma3x9', notes: '', active: 1 },
@@ -27,14 +28,14 @@ const clients = [
   { id: 'c4', name: 'Studio Pilates Ser', parent_id: 'c1', color: '#b83f73', instagram: '@pilatesser', linkedin: '', whatsapp: '5585999990004', approval_token: 'pilates8m4', notes: '', active: 1 },
 ];
 const members = [
-  ['c1', 'u2'], ['c1', 'u3'], ['c1', 'u4'], ['c2', 'u2'], ['c2', 'u3'], ['c3', 'u2'], ['c3', 'u4'], ['c4', 'u3'], ['c4', 'u4'],
+  ['c2', 'u5'], ['c1', 'u2'], ['c1', 'u3'], ['c1', 'u4'], ['c2', 'u2'], ['c2', 'u3'], ['c3', 'u2'], ['c3', 'u4'], ['c4', 'u3'], ['c4', 'u4'],
 ].map(([client_id, user_id]) => ({ client_id, user_id }));
 
 const B = (objetivo, publico, mensagem, cta) => ({ objetivo, publico, mensagem, cta, referencias: '' });
 // [cliente, título, formato, status, responsável, prazo da etapa, publicação, plataformas, extras]
 const seed = [
   ['c1', 'Dica de hidratação no verão', 'carrossel', 'design', 'u2', -3, dt(-1, '11:00'), ['instagram']],
-  ['c1', 'Conheça nossa equipe de nutrição', 'reels', 'revisao', 'u3', -1, dt(0, '18:00'), ['instagram']],
+  ['c1', 'Conheça nossa equipe de nutrição', 'reels', 'design', 'u3', -1, dt(0, '18:00'), ['instagram']],
   ['c1', 'Check-up anual: por que fazer', 'feed', 'aprovacao', 'u4', 1, dt(2, '12:00'), ['instagram', 'linkedin'], { approval_requested_at: d(-3) + 'T09:00:00Z' }],
   ['c1', 'Depoimento de paciente (autorizado)', 'reels', 'agendado', 'u3', -2, dt(3, '19:00'), ['instagram']],
   ['c1', 'Mitos e verdades sobre colesterol', 'carrossel', 'briefing', 'u4', 0, dt(6, '11:00'), ['instagram']],
@@ -47,7 +48,7 @@ const seed = [
   ['c2', 'Cardápio de verão', 'stories', 'ideia', 'u2', 8, dt(15, '10:00'), ['instagram']],
   ['c2', 'Café da manhã de domingo', 'feed', 'publicado', 'u3', -6, dt(-3, '08:00'), ['instagram']],
   ['c3', 'Obra Residencial Aurora: 80% concluída', 'artigo', 'aprovacao', 'u4', 0, dt(1, '08:30'), ['linkedin'], { approval_requested_at: d(-4) + 'T14:00:00Z' }],
-  ['c3', 'Segurança no canteiro: nossos números', 'carrossel', 'revisao', 'u2', 0, dt(3, '08:30'), ['linkedin', 'instagram']],
+  ['c3', 'Segurança no canteiro: nossos números', 'carrossel', 'design', 'u2', 0, dt(3, '08:30'), ['linkedin', 'instagram']],
   ['c3', 'Vagas abertas para engenheiros', 'feed', 'briefing', null, 2, dt(7, '09:00'), ['linkedin']],
   ['c3', 'Entrega de chaves do Edifício Mirante', 'reels', 'agendado', 'u2', -3, dt(2, '18:00'), ['instagram', 'linkedin']],
   ['c3', 'Retrospectiva do ano', 'artigo', 'ideia', 'u4', 10, dt(20, '09:00'), ['linkedin']],
@@ -60,7 +61,7 @@ const seed = [
   ['c4', 'Conheça as instrutoras', 'carrossel', 'ideia', null, 6, dt(14, '12:00'), ['instagram']],
   ['c5', 'Clareamento: mitos e verdades', 'carrossel', 'design', 'u2', 2, dt(6, '12:00'), ['instagram']],
   ['c5', 'Campanha sorriso de fim de ano', 'reels', 'aprovacao', 'u3', 1, dt(4, '18:00'), ['instagram'], { approval_requested_at: d(-1) + 'T11:00:00Z' }],
-  ['c6', 'Lentes para quem usa tela o dia todo', 'carrossel', 'revisao', 'u4', 1, dt(3, '12:00'), ['instagram']],
+  ['c6', 'Lentes para quem usa tela o dia todo', 'carrossel', 'design', 'u4', 1, dt(3, '12:00'), ['instagram']],
   ['c6', 'Promoção de armações', 'feed', 'agendado', 'u3', -1, dt(2, '10:00'), ['instagram']],
   ['c7', 'Pão de Natal: encomendas abertas', 'reels', 'design', 'u2', -1, dt(2, '07:00'), ['instagram']],
   ['c7', 'Bastidores da fornada', 'stories', 'briefing', 'u4', 3, dt(8, '06:30'), ['instagram']],
@@ -75,7 +76,7 @@ const posts = seed.map(([client_id, title, format, status, assignee_id, due, pub
 }));
 const comments = [
   { id: 'm1', post_id: 'p1', user_id: 'u1', author_name: 'Rafael', kind: 'comment', body: 'Ana, conseguimos fechar hoje? A data de publicação já passou.', created_at: d(-1) + 'T13:20:00Z' },
-  { id: 'm2', post_id: 'p3', user_id: 'u4', author_name: 'Carla Dias', kind: 'status', body: 'Moveu de Revisão interna para Aprovação do cliente', created_at: d(-3) + 'T09:00:00Z' },
+  { id: 'm2', post_id: 'p3', user_id: 'u4', author_name: 'Carla Dias', kind: 'status', body: 'Moveu de Design para Em aprovação', created_at: d(-3) + 'T09:00:00Z' },
   { id: 'm3', post_id: 'p8', user_id: null, author_name: 'Café Aroma da Serra', kind: 'changes', body: 'Podem trocar a música por algo mais natalino?', created_at: d(-2) + 'T15:10:00Z' },
 ];
 const assets = [
@@ -84,17 +85,7 @@ const assets = [
 ];
 
 clients[0].editorial = { pilares: ['Prevenção', 'Equipe', 'Bastidores', 'Depoimentos'], tom: 'Acolhedor e próximo, sem termos técnicos.', publico: 'Famílias da região, 30 a 55 anos.', hashtags: '#bemviver #saude', frequencia: { instagram: 3, linkedin: 1, facebook: 0, tiktok: 0 } };
-const reminders = [
-  { id: 'r1', client_id: 'c2', title: 'Pedir fotos novas da loja para o lançamento de Natal', due_date: d(-1), done_at: null },
-  { id: 'r2', client_id: null, title: 'Fechar o planejamento de janeiro com a equipe', due_date: d(0), done_at: null },
-  { id: 'r3', client_id: 'c3', title: 'Confirmar data da entrega de chaves com o cliente', due_date: d(1), done_at: null },
-  { id: 'r4', client_id: 'c1', title: 'Enviar relatório mensal de resultados', due_date: d(3), done_at: null },
-  { id: 'r5', client_id: 'c9', title: 'Reunião de briefing inicial', due_date: d(6), done_at: null },
-  { id: 'r6', client_id: null, title: 'Renovar banco de imagens', due_date: null, done_at: null },
-  { id: 'r7', client_id: 'c4', title: 'Agendar gravação com as instrutoras', due_date: d(-2), done_at: d(-1) + 'T10:00:00Z' },
-];
-
-let logged = false;
+let logged = null;
 const err = (msg, status = 400) => { const e = new Error(msg); e.status = status; throw e; };
 const enrich = (p) => {
   const c = clients.find((x) => x.id === p.client_id);
@@ -102,7 +93,7 @@ const enrich = (p) => {
   return { ...p, client_name: c?.name, client_color: c?.color, assignee_name: u?.name || null, assignee_color: u?.color || null,
     comment_count: comments.filter((m) => m.post_id === p.id).length };
 };
-const me = () => users[0];
+const me = () => logged;
 const label = (s) => STATUSES.find((x) => x.id === s)?.label;
 
 export async function handle(method, path, body = {}) {
@@ -112,8 +103,8 @@ export async function handle(method, path, body = {}) {
   const seg = p.replace(/^\/api\//, '').split('/');
   const M = method.toUpperCase();
 
-  if (seg[0] === 'auth' && seg[1] === 'login') { if (!body.email || !body.password) err('Informe e-mail e senha.'); logged = true; return { ok: true }; }
-  if (seg[0] === 'auth' && seg[1] === 'logout') { logged = false; return { ok: true }; }
+  if (seg[0] === 'auth' && seg[1] === 'login') { if (!body.email || !body.password) err('Informe e-mail e senha.'); logged = users.find((u) => u.email === body.email.trim().toLowerCase()) || users[0]; return { ok: true }; }
+  if (seg[0] === 'auth' && seg[1] === 'logout') { logged = null; return { ok: true }; }
 
   if (seg[0] === 'public' && seg[1] === 'aprovacao') {
     const c = clients.find((x) => x.approval_token === seg[2]);
@@ -128,18 +119,31 @@ export async function handle(method, path, body = {}) {
 
   if (!logged) err('Faça login para continuar.', 401);
 
-  if (seg[0] === 'bootstrap') return { user: me(), clients: clients.filter((c) => c.active), users, members, today: T };
+  const isCli = me().kind === 'cliente';
+  const mine = (cid) => !isCli || members.some((m) => m.user_id === me().id && m.client_id === cid);
+  if (seg[0] === 'bootstrap') {
+    if (isCli) return { user: me(), clients: clients.filter((c) => c.active && mine(c.id)).map(({ approval_token, whatsapp, notes, ...c }) => c), users: [me()], members: [], today: T };
+    return { user: me(), clients: clients.filter((c) => c.active), users, members, today: T };
+  }
 
   if (seg[0] === 'posts') {
-    if (!seg[1] && M === 'GET') return { posts: posts.filter((x) => !q.client_id || x.client_id === q.client_id).map(enrich) };
+    if (!seg[1] && M === 'GET') return { posts: posts.filter((x) => mine(x.client_id) && (!q.client_id || x.client_id === q.client_id)).map(enrich) };
     if (!seg[1] && M === 'POST') {
       if (!body.client_id || !body.title) err('Informe cliente e título.');
+      if (isCli) Object.assign(body, { status: 'ideia', assignee_id: null, due_at: null });
       const post = { id: id('p'), format: 'feed', status: 'ideia', platforms: [], caption: '', briefing: null, assignee_id: null, due_at: null, publish_at: null, approval_requested_at: null, created_at: nowIso(), ...body };
       if (post.status === 'aprovacao') post.approval_requested_at = nowIso();
       posts.push(post); return { post: enrich(post) };
     }
     const post = posts.find((x) => x.id === seg[1]);
-    if (!post) err('Post não encontrado.', 404);
+    if (!post || !mine(post.client_id)) err('Post não encontrado.', 404);
+    if (seg[2] === 'review') {
+      if (post.status !== 'aprovacao') err('Este post não está mais aguardando aprovação.', 409);
+      if (body.action === 'aprovar') { post.status = 'agendado'; post.approved_at = nowIso(); comments.push({ id: id('m'), post_id: post.id, user_id: me().id, author_name: me().name, kind: 'approved', body: body.comment || 'Aprovado.', created_at: nowIso() }); }
+      else { if (!body.comment) err('Descreva os ajustes desejados.'); post.status = 'design'; post.approval_requested_at = null; comments.push({ id: id('m'), post_id: post.id, user_id: me().id, author_name: me().name, kind: 'changes', body: body.comment, created_at: nowIso() }); }
+      return { post: enrich(post) };
+    }
+    if (isCli && (M === 'DELETE' || M === 'PATCH') && post.status !== 'ideia') err('Você só pode editar cards na etapa Brainstorm.', 403);
     if (seg[2] === 'comments') { const m = { id: id('m'), post_id: post.id, user_id: me().id, author_name: me().name, kind: 'comment', body: body.body, created_at: nowIso() }; comments.push(m); return { comment: m }; }
     if (seg[2] === 'assets') {
       const f = body.get('file'); const v = Math.max(0, ...assets.filter((a) => a.post_id === post.id).map((a) => a.version)) + 1;
@@ -158,23 +162,11 @@ export async function handle(method, path, body = {}) {
     }
   }
 
-  if (seg[0] === 'reminders') {
-    if (M === 'GET') return { reminders: reminders.map((r) => ({ ...r })) };
-    if (M === 'POST') { if (!body.title) err('Escreva o lembrete.'); const r = { id: id('r'), client_id: body.client_id || null, title: body.title, due_date: body.due_date || null, done_at: null }; reminders.push(r); return { reminder: { ...r } }; }
-    const r = reminders.find((x) => x.id === seg[1]);
-    if (!r) err('Lembrete não encontrado.', 404);
-    if (M === 'DELETE') { reminders.splice(reminders.indexOf(r), 1); return { ok: true }; }
-    if ('done' in body) r.done_at = body.done ? nowIso() : null;
-    if ('title' in body) r.title = body.title;
-    if ('due_date' in body) r.due_date = body.due_date;
-    return { reminder: { ...r } };
-  }
-
   if (seg[0] === 'users') {
     if (M === 'POST') {
       if (!body.name || !body.email || !body.password || body.password.length < 8) err('Informe nome, e-mail e senha (mín. 8 caracteres).');
       if (users.some((u) => u.email.toLowerCase() === body.email.toLowerCase())) err('Já existe um usuário com este e-mail.', 409);
-      const u = { id: id('u'), name: body.name, email: body.email, role: body.role === 'admin' ? 'admin' : 'member', job_title: body.job_title || '', color: body.color || '#532c79', active: 1 };
+      const u = { id: id('u'), name: body.name, email: body.email, kind: body.kind === 'cliente' ? 'cliente' : 'equipe', role: body.role === 'admin' && body.kind !== 'cliente' ? 'admin' : 'member', job_title: body.job_title || '', color: body.color || '#532c79', active: 1 };
       users.push(u); setMembers(u.id, body.client_ids || []); return { id: u.id };
     }
     const u = users.find((x) => x.id === seg[1]);
