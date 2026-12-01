@@ -197,9 +197,10 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .attn.danger{background:var(--danger-soft)}.attn.warn{background:var(--warn-soft)}.attn.wait{background:var(--wait-soft)}.attn.info{background:var(--info-soft)}.attn.ok{background:var(--ok-soft)}.attn.muted{background:var(--neutral-soft)}
 .attn .tags{display:flex;gap:6px;flex-wrap:wrap}
 .flow{display:flex;gap:4px;overflow-x:auto;padding-bottom:4px}
-.flow button{flex:1 0 auto;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 10px;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap}
-.flow button.done{background:var(--purple-soft);color:var(--purple-ink);border-color:transparent}
-.flow button.on{background:var(--purple-strong);color:#fff;border-color:transparent}
+.flow button,.flow span{flex:1 0 auto;text-align:center;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:7px 10px;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap}
+.flow span{cursor:default}
+.flow button.done,.flow span.done{background:var(--purple-soft);color:var(--purple-ink);border-color:transparent}
+.flow button.on,.flow span.on{background:var(--purple-strong);color:#fff;border-color:transparent}
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px}
 .fields .full{grid-column:1/-1}
 label.f{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;color:var(--muted)}
@@ -385,6 +386,8 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--surface-2)}
 .icon-btn.sm:hover{color:var(--danger);background:var(--danger-soft)}
 .rem-done summary{cursor:pointer;color:var(--muted);font-weight:600;font-size:14px}
 .rem-empty{padding:8px 2px}
+.rem-acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+@media (max-width:640px){.rem-item{flex-wrap:wrap}.rem-acts{width:100%;justify-content:flex-start}}
 
 /* Sobre o cliente */
 .about{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}

@@ -4,7 +4,7 @@ import { hashPassword, verifyPassword, randomToken, sha256, SESSION_COOKIE, SESS
 import { postAlerts, todayIn, STATUSES, PLATFORMS, FORMATS } from '../public/js/deadlines.js';
 
 type Env = { DB: D1Database; FILES: R2Bucket; ASSETS: Fetcher; TIMEZONE?: string };
-type User = { id: string; name: string; email: string; role: 'admin' | 'member'; color: string; job_title: string | null };
+type User = { id: string; name: string; email: string; role: 'admin' | 'member'; kind: 'equipe' | 'cliente'; color: string; job_title: string | null };
 type Vars = { user: User };
 type C = Context<{ Bindings: Env; Variables: Vars }>;
 
@@ -20,7 +20,7 @@ async function loadUser(c: C): Promise<User | null> {
   const token = getCookie(c, SESSION_COOKIE);
   if (!token) return null;
   return c.env.DB.prepare(
-    `SELECT u.id, u.name, u.email, u.role, u.color, u.job_title FROM sessions s
+    `SELECT u.id, u.name, u.email, u.role, u.kind, u.color, u.job_title FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > datetime('now') AND u.active = 1`
   ).bind(await sha256(token)).first<User>();
@@ -126,6 +126,14 @@ const adminOnly = async (c: C, next: () => Promise<void>) => {
   if (c.get('user').role !== 'admin') return bad(c, 'Apenas administradores.', 403);
   await next();
 };
+// Login de cliente: só enxerga as contas liberadas pelo admin e não acessa nada interno da agência
+const isClientUser = (c: C) => c.get('user').kind === 'cliente';
+const teamOnly = async (c: C, next: () => Promise<void>) => {
+  if (isClientUser(c)) return bad(c, 'Acesso restrito à equipe.', 403);
+  await next();
+};
+// O que o cliente pode preencher num card do Brainstorm
+const CLIENT_FIELDS = ['title', 'format', 'caption', 'publish_at'] as const;
 
 async function canSeeClient(c: C, clientId: string) {
   const u = c.get('user');
@@ -142,13 +150,18 @@ const withPlatforms = (r: any) => ({ ...r, platforms: r.platforms ? String(r.pla
 app.get('/api/bootstrap', async (c) => {
   const u = c.get('user');
   const q = visibleClientsSql(u);
+  if (u.kind === 'cliente') {
+    // Cliente: só as próprias contas, sem link de aprovação, equipe ou observações internas
+    const clients = await c.env.DB.prepare(q.sql).bind(...q.args).all();
+    const safe = clients.results.map((cl: any) => ({ id: cl.id, name: cl.name, color: cl.color, instagram: cl.instagram, linkedin: cl.linkedin, parent_id: cl.parent_id, editorial: cl.editorial }));
+    return c.json({ user: u, clients: safe, users: [{ id: u.id, name: u.name, color: u.color, role: u.role, kind: u.kind, active: 1 }], members: [], today: todayIn(c.env.TIMEZONE) });
+  }
   const [clients, users, members] = await Promise.all([
     c.env.DB.prepare(q.sql).bind(...q.args).all(),
-    c.env.DB.prepare('SELECT id, name, email, role, color, job_title, active FROM users ORDER BY name').all(),
+    c.env.DB.prepare('SELECT id, name, email, role, kind, color, job_title, active FROM users ORDER BY name').all(),
     u.role === 'admin' ? c.env.DB.prepare('SELECT client_id, user_id FROM client_members').all() : Promise.resolve({ results: [] }),
   ]);
-  const clientList = clients.results.map((cl: any) => (u.role === 'admin' ? cl : { ...cl, approval_token: cl.approval_token }));
-  return c.json({ user: u, clients: clientList, users: users.results, members: members.results, today: todayIn(c.env.TIMEZONE) });
+  return c.json({ user: u, clients: clients.results, users: users.results, members: members.results, today: todayIn(c.env.TIMEZONE) });
 });
 
 // ---------- Usuários (admin) ----------
@@ -157,8 +170,9 @@ app.post('/api/users', adminOnly, async (c) => {
   if (!b.name || !b.email || !b.password || b.password.length < 8) return bad(c, 'Informe nome, e-mail e senha (mín. 8 caracteres).');
   const id = uid();
   try {
-    await c.env.DB.prepare('INSERT INTO users (id, name, email, password_hash, role, job_title, color) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, b.name, b.email, await hashPassword(b.password), b.role === 'admin' ? 'admin' : 'member', b.job_title || null, b.color || '#532C79').run();
+    const kind = b.kind === 'cliente' ? 'cliente' : 'equipe';
+    await c.env.DB.prepare('INSERT INTO users (id, name, email, password_hash, role, kind, job_title, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, b.name, b.email, await hashPassword(b.password), b.role === 'admin' && kind === 'equipe' ? 'admin' : 'member', kind, b.job_title || null, b.color || '#532C79').run();
   } catch {
     return bad(c, 'Já existe um usuário com este e-mail.', 409);
   }
@@ -172,7 +186,8 @@ app.patch('/api/users/:id', adminOnly, async (c) => {
   const sets: string[] = [];
   const args: unknown[] = [];
   for (const k of ['name', 'email', 'job_title', 'color'] as const) if (k in b) { sets.push(`${k} = ?`); args.push(b[k]); }
-  if ('role' in b) { sets.push('role = ?'); args.push(b.role === 'admin' ? 'admin' : 'member'); }
+  if ('kind' in b) { sets.push('kind = ?'); args.push(b.kind === 'cliente' ? 'cliente' : 'equipe'); }
+  if ('role' in b) { sets.push('role = ?'); args.push(b.role === 'admin' && b.kind !== 'cliente' ? 'admin' : 'member'); }
   if ('active' in b) { sets.push('active = ?'); args.push(b.active ? 1 : 0); }
   if (b.password) { if (b.password.length < 8) return bad(c, 'Senha com no mínimo 8 caracteres.'); sets.push('password_hash = ?'); args.push(await hashPassword(b.password)); }
   if (sets.length) await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).bind(...args, id).run();
@@ -238,7 +253,9 @@ app.post('/api/clients/:id/approval-link', adminOnly, async (c) => {
 // ---------- Posts ----------
 const POST_SELECT = `SELECT p.*, c.name AS client_name, c.color AS client_color, u.name AS assignee_name, u.color AS assignee_color,
   (SELECT GROUP_CONCAT(platform) FROM post_platforms WHERE post_id = p.id) AS platforms,
-  (SELECT COUNT(*) FROM comments WHERE post_id = p.id) AS comment_count
+  (SELECT COUNT(*) FROM comments WHERE post_id = p.id) AS comment_count,
+  (SELECT id FROM assets WHERE post_id = p.id ORDER BY version DESC LIMIT 1) AS asset_id,
+  (SELECT content_type FROM assets WHERE post_id = p.id ORDER BY version DESC LIMIT 1) AS asset_type
   FROM posts p JOIN clients c ON c.id = p.client_id LEFT JOIN users u ON u.id = p.assignee_id`;
 
 app.get('/api/posts', async (c) => {
@@ -285,6 +302,7 @@ app.post('/api/posts', async (c) => {
   if (!b.client_id || !b.title) return bad(c, 'Informe cliente e título.');
   if (!(await canSeeClient(c, b.client_id))) return bad(c, 'Sem acesso a este cliente.', 403);
   const err = validatePost(b); if (err) return bad(c, err);
+  if (isClientUser(c)) { b.status = 'ideia'; b.assignee_id = null; b.due_at = null; }  // cliente só cria no Brainstorm
   const id = uid();
   const status = b.status || 'ideia';
   await c.env.DB.batch([
@@ -304,6 +322,11 @@ app.patch('/api/posts/:id', async (c) => {
   if (!current || !(await canSeeClient(c, current.client_id))) return bad(c, 'Post não encontrado.', 404);
   const b = await c.req.json();
   const err = validatePost(b); if (err) return bad(c, err);
+  if (isClientUser(c)) {
+    // Cliente só edita cards que estão no Brainstorm, e não muda etapa, responsável nem prazo
+    if (current.status !== 'ideia') return bad(c, 'Você só pode editar cards na etapa Brainstorm.', 403);
+    for (const k of Object.keys(b)) if (![...CLIENT_FIELDS, 'briefing', 'platforms'].includes(k)) delete b[k];
+  }
   const sets: string[] = ["updated_at = datetime('now')"];
   const args: unknown[] = [];
   for (const k of ['title', 'format', 'status', 'caption', 'assignee_id', 'due_at', 'publish_at', 'position'] as const)
@@ -312,6 +335,7 @@ app.patch('/api/posts/:id', async (c) => {
   const stmts: D1PreparedStatement[] = [];
   if (b.status && b.status !== current.status) {
     if (b.status === 'aprovacao') sets.push("approval_requested_at = datetime('now')");
+    if (b.status === 'agendado' && current.status === 'aprovacao') sets.push("approved_at = datetime('now')");
     if (b.status === 'publicado') sets.push("published_at = datetime('now')");
     const from = STATUSES.find((s) => s.id === current.status)!.label;
     const to = STATUSES.find((s) => s.id === b.status)!.label;
@@ -330,6 +354,7 @@ app.patch('/api/posts/:id', async (c) => {
 app.delete('/api/posts/:id', async (c) => {
   const post = await getPost(c, c.req.param('id'));
   if (!post || !(await canSeeClient(c, post.client_id))) return bad(c, 'Post não encontrado.', 404);
+  if (isClientUser(c) && post.status !== 'ideia') return bad(c, 'Você só pode excluir cards do Brainstorm.', 403);
   const { results } = await c.env.DB.prepare('SELECT r2_key FROM assets WHERE post_id = ?').bind(post.id).all<{ r2_key: string }>();
   if (results.length) await c.env.FILES.delete(results.map((r) => r.r2_key));
   await c.env.DB.prepare('DELETE FROM posts WHERE id = ?').bind(post.id).run();
@@ -348,10 +373,34 @@ app.post('/api/posts/:id/comments', async (c) => {
   return c.json({ comment });
 });
 
+// Resposta do cliente logado a um post em aprovação: aprovado vai direto para Aprovados; ajustes voltam para Design
+app.post('/api/posts/:id/review', async (c) => {
+  const post = await getPost(c, c.req.param('id'));
+  if (!post || !(await canSeeClient(c, post.client_id))) return bad(c, 'Post não encontrado.', 404);
+  if (post.status !== 'aprovacao') return bad(c, 'Este post não está mais aguardando aprovação.', 409);
+  const { action, comment } = await c.req.json();
+  const u = c.get('user');
+  if (action === 'aprovar') {
+    await c.env.DB.batch([
+      c.env.DB.prepare(`UPDATE posts SET status = 'agendado', approved_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`).bind(post.id),
+      c.env.DB.prepare(`INSERT INTO comments (id, post_id, user_id, author_name, kind, body) VALUES (?, ?, ?, ?, 'approved', ?)`)
+        .bind(uid(), post.id, u.id, u.name, comment ? String(comment).slice(0, 4000) : 'Aprovado.'),
+    ]);
+  } else if (action === 'ajustes') {
+    if (!comment || !String(comment).trim()) return bad(c, 'Descreva os ajustes desejados.');
+    await c.env.DB.batch([
+      c.env.DB.prepare(`UPDATE posts SET status = 'design', approval_requested_at = NULL, updated_at = datetime('now') WHERE id = ?`).bind(post.id),
+      c.env.DB.prepare(`INSERT INTO comments (id, post_id, user_id, author_name, kind, body) VALUES (?, ?, ?, ?, 'changes', ?)`)
+        .bind(uid(), post.id, u.id, u.name, String(comment).slice(0, 4000)),
+    ]);
+  } else return bad(c, 'Ação inválida.');
+  return c.json({ post: await getPost(c, post.id) });
+});
+
 // ---------- Artes (R2, com versões) ----------
 const MAX_UPLOAD = 50 * 1024 * 1024;
-app.post('/api/posts/:id/assets', async (c) => {
-  const post = await getPost(c, c.req.param('id'));
+app.post('/api/posts/:id/assets', teamOnly, async (c) => {
+  const post = await getPost(c, c.req.param('id')!);
   if (!post || !(await canSeeClient(c, post.client_id))) return bad(c, 'Post não encontrado.', 404);
   const form = await c.req.formData();
   const file = form.get('file');
@@ -380,7 +429,7 @@ async function serveFile(c: C, key: string, type: string) {
 }
 
 // ---------- Linha editorial do cliente (qualquer pessoa com acesso ao cliente) ----------
-app.put('/api/clients/:id/editorial', async (c) => {
+app.put('/api/clients/:id/editorial', teamOnly, async (c) => {
   const id = c.req.param('id')!;
   if (!(await canSeeClient(c, id))) return bad(c, 'Sem acesso a este cliente.', 403);
   const b = await c.req.json();
@@ -393,58 +442,6 @@ app.put('/api/clients/:id/editorial', async (c) => {
   };
   await c.env.DB.prepare('UPDATE clients SET editorial = ? WHERE id = ?').bind(JSON.stringify(clean), id).run();
   return c.json({ editorial: clean });
-});
-
-// ---------- Lembretes ----------
-// Gerais (sem cliente) aparecem para todos; de cliente, para quem enxerga o cliente.
-app.get('/api/reminders', async (c) => {
-  const u = c.get('user');
-  const sql = u.role === 'admin'
-    ? `SELECT r.*, u.name AS created_by_name FROM reminders r LEFT JOIN users u ON u.id = r.created_by
-       WHERE r.done_at IS NULL OR r.done_at > datetime('now', '-7 days') ORDER BY r.done_at IS NOT NULL, r.due_date IS NULL, r.due_date`
-    : `SELECT r.*, u.name AS created_by_name FROM reminders r LEFT JOIN users u ON u.id = r.created_by
-       WHERE (r.client_id IS NULL OR r.client_id IN (SELECT client_id FROM client_members WHERE user_id = ?1))
-         AND (r.done_at IS NULL OR r.done_at > datetime('now', '-7 days')) ORDER BY r.done_at IS NOT NULL, r.due_date IS NULL, r.due_date`;
-  const { results } = await (u.role === 'admin' ? c.env.DB.prepare(sql) : c.env.DB.prepare(sql).bind(u.id)).all();
-  return c.json({ reminders: results });
-});
-
-async function reminderAccess(c: C, id: string) {
-  const r = await c.env.DB.prepare('SELECT * FROM reminders WHERE id = ?').bind(id).first<{ id: string; client_id: string | null }>();
-  if (!r) return null;
-  if (r.client_id && !(await canSeeClient(c, r.client_id))) return null;
-  return r;
-}
-
-app.post('/api/reminders', async (c) => {
-  const b = await c.req.json();
-  const title = String(b.title || '').trim().slice(0, 200);
-  if (!title) return bad(c, 'Escreva o lembrete.');
-  if (b.client_id && !(await canSeeClient(c, b.client_id))) return bad(c, 'Sem acesso a este cliente.', 403);
-  const id = uid();
-  await c.env.DB.prepare('INSERT INTO reminders (id, client_id, title, due_date, created_by) VALUES (?, ?, ?, ?, ?)')
-    .bind(id, b.client_id || null, title, b.due_date || null, c.get('user').id).run();
-  return c.json({ reminder: await c.env.DB.prepare('SELECT * FROM reminders WHERE id = ?').bind(id).first() });
-});
-
-app.patch('/api/reminders/:id', async (c) => {
-  const r = await reminderAccess(c, c.req.param('id')!);
-  if (!r) return bad(c, 'Lembrete não encontrado.', 404);
-  const b = await c.req.json();
-  const sets: string[] = [];
-  const args: unknown[] = [];
-  if ('title' in b) { sets.push('title = ?'); args.push(String(b.title).slice(0, 200)); }
-  if ('due_date' in b) { sets.push('due_date = ?'); args.push(b.due_date || null); }
-  if ('done' in b) sets.push(b.done ? "done_at = datetime('now')" : 'done_at = NULL');
-  if (sets.length) await c.env.DB.prepare(`UPDATE reminders SET ${sets.join(', ')} WHERE id = ?`).bind(...args, r.id).run();
-  return c.json({ reminder: await c.env.DB.prepare('SELECT * FROM reminders WHERE id = ?').bind(r.id).first() });
-});
-
-app.delete('/api/reminders/:id', async (c) => {
-  const r = await reminderAccess(c, c.req.param('id')!);
-  if (!r) return bad(c, 'Lembrete não encontrado.', 404);
-  await c.env.DB.prepare('DELETE FROM reminders WHERE id = ?').bind(r.id).run();
-  return c.json({ ok: true });
 });
 
 app.get('/api/notifications', async (c) => {
