@@ -379,6 +379,74 @@ async function serveFile(c: C, key: string, type: string) {
   return new Response(obj.body, { headers: { 'content-type': type, 'cache-control': 'private, max-age=3600' } });
 }
 
+// ---------- Linha editorial do cliente (qualquer pessoa com acesso ao cliente) ----------
+app.put('/api/clients/:id/editorial', async (c) => {
+  const id = c.req.param('id')!;
+  if (!(await canSeeClient(c, id))) return bad(c, 'Sem acesso a este cliente.', 403);
+  const b = await c.req.json();
+  const clean = {
+    pilares: Array.isArray(b.pilares) ? b.pilares.map((x: unknown) => String(x).slice(0, 60)).filter(Boolean).slice(0, 12) : [],
+    tom: String(b.tom || '').slice(0, 1000),
+    publico: String(b.publico || '').slice(0, 1000),
+    hashtags: String(b.hashtags || '').slice(0, 500),
+    frequencia: Object.fromEntries(PLATFORM_IDS.map((p) => [p, Math.max(0, Math.min(21, Number(b.frequencia?.[p]) || 0))])),
+  };
+  await c.env.DB.prepare('UPDATE clients SET editorial = ? WHERE id = ?').bind(JSON.stringify(clean), id).run();
+  return c.json({ editorial: clean });
+});
+
+// ---------- Lembretes ----------
+// Gerais (sem cliente) aparecem para todos; de cliente, para quem enxerga o cliente.
+app.get('/api/reminders', async (c) => {
+  const u = c.get('user');
+  const sql = u.role === 'admin'
+    ? `SELECT r.*, u.name AS created_by_name FROM reminders r LEFT JOIN users u ON u.id = r.created_by
+       WHERE r.done_at IS NULL OR r.done_at > datetime('now', '-7 days') ORDER BY r.done_at IS NOT NULL, r.due_date IS NULL, r.due_date`
+    : `SELECT r.*, u.name AS created_by_name FROM reminders r LEFT JOIN users u ON u.id = r.created_by
+       WHERE (r.client_id IS NULL OR r.client_id IN (SELECT client_id FROM client_members WHERE user_id = ?1))
+         AND (r.done_at IS NULL OR r.done_at > datetime('now', '-7 days')) ORDER BY r.done_at IS NOT NULL, r.due_date IS NULL, r.due_date`;
+  const { results } = await (u.role === 'admin' ? c.env.DB.prepare(sql) : c.env.DB.prepare(sql).bind(u.id)).all();
+  return c.json({ reminders: results });
+});
+
+async function reminderAccess(c: C, id: string) {
+  const r = await c.env.DB.prepare('SELECT * FROM reminders WHERE id = ?').bind(id).first<{ id: string; client_id: string | null }>();
+  if (!r) return null;
+  if (r.client_id && !(await canSeeClient(c, r.client_id))) return null;
+  return r;
+}
+
+app.post('/api/reminders', async (c) => {
+  const b = await c.req.json();
+  const title = String(b.title || '').trim().slice(0, 200);
+  if (!title) return bad(c, 'Escreva o lembrete.');
+  if (b.client_id && !(await canSeeClient(c, b.client_id))) return bad(c, 'Sem acesso a este cliente.', 403);
+  const id = uid();
+  await c.env.DB.prepare('INSERT INTO reminders (id, client_id, title, due_date, created_by) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, b.client_id || null, title, b.due_date || null, c.get('user').id).run();
+  return c.json({ reminder: await c.env.DB.prepare('SELECT * FROM reminders WHERE id = ?').bind(id).first() });
+});
+
+app.patch('/api/reminders/:id', async (c) => {
+  const r = await reminderAccess(c, c.req.param('id')!);
+  if (!r) return bad(c, 'Lembrete não encontrado.', 404);
+  const b = await c.req.json();
+  const sets: string[] = [];
+  const args: unknown[] = [];
+  if ('title' in b) { sets.push('title = ?'); args.push(String(b.title).slice(0, 200)); }
+  if ('due_date' in b) { sets.push('due_date = ?'); args.push(b.due_date || null); }
+  if ('done' in b) sets.push(b.done ? "done_at = datetime('now')" : 'done_at = NULL');
+  if (sets.length) await c.env.DB.prepare(`UPDATE reminders SET ${sets.join(', ')} WHERE id = ?`).bind(...args, r.id).run();
+  return c.json({ reminder: await c.env.DB.prepare('SELECT * FROM reminders WHERE id = ?').bind(r.id).first() });
+});
+
+app.delete('/api/reminders/:id', async (c) => {
+  const r = await reminderAccess(c, c.req.param('id')!);
+  if (!r) return bad(c, 'Lembrete não encontrado.', 404);
+  await c.env.DB.prepare('DELETE FROM reminders WHERE id = ?').bind(r.id).run();
+  return c.json({ ok: true });
+});
+
 app.get('/api/notifications', async (c) => {
   const { results } = await c.env.DB.prepare('SELECT * FROM notifications WHERE user_id = ? AND read_at IS NULL ORDER BY created_at DESC LIMIT 50')
     .bind(c.get('user').id).all();

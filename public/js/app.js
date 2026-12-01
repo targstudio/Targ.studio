@@ -4,7 +4,7 @@ import { esc, icon, PLATFORM_ICON, avatar, fmtLong, fmtShort, fmtDT, monthTitle,
 
 const LOGO = window.TARG_LOGO || '/img/logo-targ.png';
 const root = document.getElementById('root');
-const S = { me: null, clients: [], users: [], members: [], posts: [], today: todayIn(), route: 'inicio', clientId: null, tab: 'kanban',
+const S = { me: null, clients: [], users: [], members: [], posts: [], today: todayIn(), route: 'inicio', clientId: null, tab: 'geral', reminders: [], cardFilter: 'todos', q: '', showDone: false,
   month: null, filter: null, showDue: true, dismissed: new Set(), showAllAlerts: false, menu: false };
 const STATUS_COLOR = { ideia: '#b9aec6', briefing: '#9b84b8', design: '#7a55a3', revisao: '#532c79', aprovacao: '#cd8737', agendado: '#2a63c4', publicado: '#22835a' };
 const FORMAT_LABEL = Object.fromEntries(FORMATS.map((f) => [f.id, f.label]));
@@ -25,7 +25,7 @@ function parseRoute() {
   const h = location.hash.replace(/^#/, '') || 'inicio';
   if (h.startsWith('aprovar-')) return { name: 'aprovar', arg: h.slice(8) };
   if (h.startsWith('cliente-')) {
-    const m = h.slice(8).match(/^(.*?)(?:-(kanban|calendario|lista))?$/);
+    const m = h.slice(8).match(/^(.*?)(?:-(geral|cronograma|editorial|kanban|calendario|lista))?$/);
     return { name: 'cliente', arg: m[1], tab: m[2] };
   }
   return { name: h };
@@ -43,14 +43,17 @@ async function boot() {
     if (e.status === 401) renderLogin(); else root.innerHTML = `<div class="auth"><div class="box"><p class="err">${esc(e.message)}</p></div></div>`;
   }
 }
-async function loadPosts() { S.posts = (await api('GET', '/api/posts')).posts; }
+async function loadPosts() {
+  const [p, r] = await Promise.all([api('GET', '/api/posts'), api('GET', '/api/reminders').catch(() => ({ reminders: [] }))]);
+  S.posts = p.posts; S.reminders = r.reminders;
+}
 
 function route() {
   const r = parseRoute();
   if (r.name === 'aprovar') return renderApproval(r.arg);
   if (!S.me) return renderLogin();
   S.route = r.name; S.menu = false;
-  if (r.name === 'cliente') { if (S.clientId !== r.arg) S.filter = null; S.clientId = r.arg; if (r.tab) S.tab = r.tab; }
+  if (r.name === 'cliente') { if (S.clientId !== r.arg) { S.filter = null; S.tab = 'geral'; } S.clientId = r.arg; if (r.tab) S.tab = r.tab; }
   render();
 }
 window.addEventListener('hashchange', route);
@@ -81,21 +84,23 @@ function shell(title, subtitle, content, right = '') {
   const open = S.posts.filter((p) => p.status !== 'publicado');
   const urgent = actionableAlerts(open, S.today).filter((x) => x.alert.tone === 'danger').length;
   const waiting = open.filter((p) => p.status === 'aprovacao').length;
-  const navItem = (h, ic, label, count, soft) => `<a href="#${h}" class="${S.route === h ? 'on' : ''}">${icon(ic)}<span class="t">${label}</span>${count ? `<span class="count${soft ? ' soft' : ''}">${count}</span>` : ''}</a>`;
-  const clientsNav = clientTree().map(({ c, sub }) => {
-    const ids = sub ? [c.id] : groupIds(c);
-    const n = actionableAlerts(open.filter((p) => ids.includes(p.client_id)), S.today).filter((x) => x.alert.tone === 'danger').length;
-    return `<a href="#cliente-${esc(c.id)}" class="${sub ? 'sub ' : ''}${S.route === 'cliente' && S.clientId === c.id ? 'on' : ''}"><i class="dot" style="background:${esc(c.color)}"></i><span class="t">${esc(c.name)}</span>${n ? `<span class="count">${n}</span>` : ''}</a>`;
-  }).join('');
+  const navItem = (h, ic, label, count, soft) => `<a href="#${h}" class="${on(h) ? 'on' : ''}">${icon(ic)}<span class="t">${label}</span>${count ? `<span class="count${soft ? ' soft' : ''}">${count}</span>` : ''}</a>`;
+  const lateClients = topClients().filter((c) => clientStats(c).health === 'atrasado').length;
+  const remDue = S.reminders.filter((r) => !r.done_at && r.due_date && r.due_date <= S.today).length;
+  const on = (h) => S.route === h || (h === 'clientes' && S.route === 'cliente');
   root.innerHTML = `<div class="app${S.menu ? ' menu' : ''}">
     <aside class="side" aria-label="Menu">
       <div class="brand"><img src="${LOGO}" alt="TARG"><div><b>TARG Studio</b><small>Gestão de conteúdo</small></div></div>
       <nav class="nav">
+        <h6>Painel</h6>
         ${navItem('inicio', 'chart', 'Visão geral')}
-        ${navItem('calendario', 'cal', 'Calendário', urgent)}
+        ${navItem('clientes', 'brief', 'Clientes e grupos', lateClients)}
+        <h6>Planejamento</h6>
+        ${navItem('prazos', 'clock', 'Prazos', urgent)}
+        ${navItem('calendario', 'cal', 'Calendário')}
         ${navItem('aprovacoes', 'checkc', 'Aprovações', waiting, true)}
-        <h6>Clientes</h6>${clientsNav || '<p class="demo-note" style="padding:0 12px">Nenhum cliente ainda.</p>'}
-        ${isAdmin() ? `<h6>Administração</h6>${navItem('clientes', 'brief', 'Clientes')}${navItem('equipe', 'users', 'Equipe')}` : ''}
+        ${navItem('lembretes', 'bell', 'Lembretes', remDue)}
+        ${isAdmin() ? `<h6>Administração</h6>${navItem('equipe', 'users', 'Equipe')}` : ''}
       </nav>
       <div class="side-foot">${avatar(S.me.name, S.me.color)}<div><b>${esc(S.me.name)}</b><br><small>${isAdmin() ? 'Administrador' : 'Usuário'}</small></div>
         <button class="icon-btn" data-act="logout" title="Sair" aria-label="Sair">${icon('out')}</button></div>
@@ -109,7 +114,7 @@ function shell(title, subtitle, content, right = '') {
 const datePill = () => `<div class="datepill">${icon('cal')}${fmtLong(S.today)}</div>`;
 
 function render() {
-  const views = { inicio: viewHome, calendario: viewCalendarAll, aprovacoes: viewApprovals, cliente: viewClient, equipe: viewTeam, clientes: viewClientsAdmin };
+  const views = { inicio: viewHome, calendario: viewCalendarAll, aprovacoes: viewApprovals, cliente: viewClient, equipe: viewTeam, clientes: viewClients, prazos: viewDeadlines, lembretes: viewReminders };
   (views[S.route] || viewHome)();
 }
 
@@ -137,48 +142,193 @@ function noticeStrip(posts, { limit = 6, title } = {}) {
   </section>`;
 }
 
-// ---------- Visão geral ----------
-function viewHome() {
-  const posts = S.posts;
+// ---------- Prazos, saúde dos clientes e lembretes ----------
+const topClients = () => S.clients.filter((c) => !isSub(c));
+const relDay = (d) => {
+  const n = dayDiff(S.today, d);
+  if (n === 0) return 'Hoje';
+  if (n === 1) return 'Amanhã';
+  if (n === -1) return 'Ontem';
+  return n < 0 ? `há ${-n} dias` : n < 7 ? `${wdShort(d)}, ${fmtShort(d)}` : fmtShort(d);
+};
+/** Cada post em aberto gera até dois prazos: o da etapa atual e o da publicação. */
+function deadlineItems(posts) {
+  const out = [];
+  for (const p of posts) {
+    if (p.status === 'publicado') continue;
+    if (p.due_at && p.status !== 'agendado') out.push({ date: p.due_at, kind: 'etapa', post: p });
+    if (p.publish_at) out.push({ date: p.publish_at.slice(0, 10), kind: 'pub', post: p });
+  }
+  for (const it of out) {
+    const n = dayDiff(S.today, it.date);
+    it.tone = n < 0 ? 'danger' : n === 0 ? 'warn' : it.post.status === 'aprovacao' ? 'wait' : n === 1 ? 'info' : 'muted';
+    if (it.kind === 'pub' && it.post.status === 'agendado' && n >= 0) it.tone = 'ok';
+    it.label = it.kind === 'pub' ? (it.post.status === 'agendado' ? 'Publicação agendada' : 'Publicação') : `Prazo: ${STATUS_LABEL[it.post.status]}`;
+  }
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+const TONE_RANK = { danger: 0, warn: 1, wait: 2, info: 3, muted: 4, ok: 5 };
+/** Um item por post: o prazo mais urgente dele (para listas sem repetição). */
+const onePerPost = (items) => { const m = new Map(); for (const it of items) { const cur = m.get(it.post.id); if (!cur || TONE_RANK[it.tone] < TONE_RANK[cur.tone] || (it.tone === cur.tone && it.date < cur.date)) m.set(it.post.id, it); } return [...m.values()].sort((a, b) => TONE_RANK[a.tone] - TONE_RANK[b.tone] || a.date.localeCompare(b.date)); };
+const worst = (items) => items.reduce((w, it) => (TONE_RANK[it.tone] < TONE_RANK[w] ? it.tone : w), 'ok');
+const postsOf = (c) => { const ids = isSub(c) ? [c.id] : groupIds(c); return S.posts.filter((p) => ids.includes(p.client_id)); };
+
+function clientStats(c) {
+  const posts = postsOf(c);
   const open = posts.filter((p) => p.status !== 'publicado');
-  const inDays = (p, a, b) => p.publish_at && dayDiff(S.today, p.publish_at.slice(0, 10)) >= a && dayDiff(S.today, p.publish_at.slice(0, 10)) <= b;
-  const week = posts.filter((p) => inDays(p, 0, 6)).length;
+  const alerts = actionableAlerts(open, S.today);
+  const items = deadlineItems(open);
+  const late = alerts.filter((x) => x.alert.tone === 'danger').length;
+  const today = items.filter((i) => i.date === S.today).length;
   const waiting = open.filter((p) => p.status === 'aprovacao').length;
+  const stalled = alerts.some((x) => x.alert.code === 'aprovacao_parada');
+  const week = items.filter((i) => { const n = dayDiff(S.today, i.date); return n >= 0 && n < 7; }).length;
+  const next = items.find((i) => i.tone !== 'ok') || items[0] || null;
+  const health = late ? 'atrasado' : today || stalled ? 'atencao' : open.length ? 'ok' : 'vazio';
+  const stages = { producao: open.filter((p) => ['ideia', 'briefing', 'design', 'revisao'].includes(p.status)).length, cliente: waiting, agendado: open.filter((p) => p.status === 'agendado').length };
+  return { posts, open, late, today, waiting, week, next, health, stages };
+}
+const HEALTH = { atrasado: ['danger', 'Com atraso'], atencao: ['warn', 'Atenção hoje'], ok: ['ok', 'Em dia'], vazio: ['muted', 'Sem pauta'] };
+const HEALTH_ORDER = { atrasado: 0, atencao: 1, ok: 2, vazio: 3 };
+const logoBox = (c, size = 44) => `<span class="ws-logo" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px;border-radius:${Math.round(size / 3.6)}px;background:${esc(c.color)}">${esc((c.name || '?')[0])}</span>`;
+
+function clientCard(c) {
+  const st = clientStats(c);
+  const [tone, hl] = HEALTH[st.health];
+  const subs = isSub(c) ? [] : subsOf(c.id);
+  const total = st.stages.producao + st.stages.cliente + st.stages.agendado;
+  const seg = (n, color, label) => (n ? `<i style="width:${(n / total) * 100}%;background:${color}" title="${label}: ${n}"></i>` : '');
+  const team = [...new Set(S.members.filter((m) => [c.id, ...subs.map((k) => k.id)].includes(m.client_id)).map((m) => m.user_id))].map(user).filter(Boolean);
+  const nx = st.next;
+  return `<article class="ccard h-${st.health}" data-go="cliente-${esc(c.id)}" tabindex="0" role="link" aria-label="Abrir ${esc(c.name)}">
+    <div class="cc-head">${logoBox(c)}<div class="cc-name"><b>${esc(c.name)}</b><small>${subs.length ? `Grupo · ${subs.length} ${subs.length === 1 ? 'empresa' : 'empresas'}` : isSub(c) ? `Parte de ${esc(client(c.parent_id).name)}` : esc(c.instagram || c.linkedin || 'Cliente')}</small></div>
+      <span class="tag ${tone}"><span>${hl}</span></span></div>
+    <div class="cc-next ${nx ? nx.tone : 'muted'}">${nx ? `<span class="cc-when">${nx.tone === 'danger' ? `Atrasado · ${esc(relDay(nx.date))}` : esc(relDay(nx.date))}</span><span class="cc-what">${esc(nx.label)} · ${esc(nx.post.title)}</span>` : '<span class="cc-when">Nenhum prazo em aberto</span><span class="cc-what">Planeje os próximos posts deste cliente.</span>'}</div>
+    <div class="cc-stats"><div class="${st.late ? 'bad' : ''}"><b>${st.late}</b><span>atrasados</span></div><div class="${st.waiting ? 'wt' : ''}"><b>${st.waiting}</b><span>com o cliente</span></div><div><b>${st.week}</b><span>prazos em 7 dias</span></div></div>
+    ${total ? `<div class="bar cc-bar">${seg(st.stages.producao, '#7a55a3', 'Produção')}${seg(st.stages.cliente, '#cd8737', 'Com o cliente')}${seg(st.stages.agendado, '#2a63c4', 'Agendado')}</div>` : '<div class="bar cc-bar"></div>'}
+    ${subs.length ? `<div class="cc-subs">${subs.map((k) => { const ks = clientStats(k); return `<a href="#cliente-${esc(k.id)}" class="cc-sub" data-stop>${ks.late ? '<i class="flag"></i>' : `<i class="cdot" style="background:${esc(k.color)}"></i>`}${esc(k.name)}</a>`; }).join('')}</div>` : ''}
+    <div class="cc-foot"><span class="cc-team">${team.slice(0, 4).map((u) => avatar(u.name, u.color, true)).join('')}</span><span class="cc-open">Abrir ambiente ${icon('right')}</span></div>
+  </article>`;
+}
+
+const CARD_FILTERS = [
+  ['todos', 'Todos', () => true],
+  ['atrasado', 'Com atraso', (st) => st.health === 'atrasado'],
+  ['atencao', 'Atenção hoje', (st) => st.health === 'atencao'],
+  ['cliente', 'Aguardando cliente', (st) => st.waiting > 0],
+  ['ok', 'Em dia', (st) => st.health === 'ok' || st.health === 'vazio'],
+];
+function clientGrid() {
+  const list = topClients().map((c) => ({ c, st: clientStats(c) }));
+  const q = S.q.trim().toLowerCase();
+  const match = ({ c }) => !q || [c, ...subsOf(c.id)].some((k) => k.name.toLowerCase().includes(q));
+  const f = CARD_FILTERS.find((x) => x[0] === S.cardFilter) || CARD_FILTERS[0];
+  const shown = list.filter(match).filter(({ st }) => f[2](st))
+    .sort((a, b) => HEALTH_ORDER[a.st.health] - HEALTH_ORDER[b.st.health] || (a.st.next?.date || '9').localeCompare(b.st.next?.date || '9') || a.c.name.localeCompare(b.c.name));
+  return `<div class="toolbar cg-bar"><div class="filters">${CARD_FILTERS.map(([id, label, fn]) => `<button class="chip${S.cardFilter === id ? ' on' : ''}" data-act="cardfilter" data-f="${id}" aria-pressed="${S.cardFilter === id}">${label} <b>${list.filter(match).filter(({ st }) => fn(st)).length}</b></button>`).join('')}</div>
+      <span class="grow"></span><label class="search">${icon('search')}<input class="input" id="cq" type="search" placeholder="Buscar cliente" value="${esc(S.q)}" aria-label="Buscar cliente"></label></div>
+    <div class="cgrid" id="cgrid">${shown.map(({ c }) => clientCard(c)).join('') || `<p class="demo-note">Nenhum cliente neste filtro.</p>`}</div>`;
+}
+
+/** Matriz cliente × dia: a melhor forma de ver, de uma vez, onde estão os prazos de todos os clientes. */
+function deadlineMatrix(days = 14) {
+  const cols = Array.from({ length: days }, (_, i) => addDays(S.today, i));
+  const end = cols[cols.length - 1];
+  const rows = topClients().map((c) => {
+    const items = deadlineItems(postsOf(c).filter((p) => p.status !== 'publicado')).filter((i) => i.date <= end && (i.tone !== 'ok' || i.date >= S.today));
+    return { c, items, late: items.filter((i) => i.date < S.today) };
+  }).filter((r) => r.items.length)
+    .sort((a, b) => (b.late.length > 0) - (a.late.length > 0) || (a.items[0]?.date || '').localeCompare(b.items[0]?.date || ''));
+  if (!rows.length) return `<div class="empty-ok">${icon('checkc')}Nenhum prazo nos próximos ${days} dias.</div>`;
+  const cell = (r, list, key) => {
+    if (!list.length) return `<td class="mx-c"></td>`;
+    const t = worst(list);
+    const tip = list.map((i) => `${i.label}: ${i.post.title}`).join('\n');
+    return `<td class="mx-c"><button class="mx-pill ${t}" data-act="cell" data-client="${esc(r.c.id)}" data-d="${key}" title="${esc(tip)}">${list.length}</button></td>`;
+  };
+  return `<div class="mx-wrap"><table class="mx"><thead><tr><th class="mx-name">Cliente</th><th class="mx-late">Atrasados</th>${cols.map((d) => { const wd = new Date(d + 'T12:00:00Z').getUTCDay(); return `<th class="${d === S.today ? 'is-today' : ''}${wd === 0 || wd === 6 ? ' wkd' : ''}"><span>${d === S.today ? 'Hoje' : wdShort(d)}</span><b>${+d.slice(8)}</b></th>`; }).join('')}</tr></thead>
+    <tbody>${rows.map((r) => `<tr><th class="mx-name"><a href="#cliente-${esc(r.c.id)}">${logoBox(r.c, 26)}<span>${esc(r.c.name)}</span></a></th>${cell(r, r.late, 'late')}${cols.map((d) => { const wd = new Date(d + 'T12:00:00Z').getUTCDay(); return cell(r, r.items.filter((i) => i.date === d), d).replace('class="mx-c"', `class="mx-c${d === S.today ? ' is-today' : ''}${wd === 0 || wd === 6 ? ' wkd' : ''}"`); }).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="legend mx-legend"><span><i class="lg danger"></i>Atrasado</span><span><i class="lg warn"></i>Vence hoje</span><span><i class="lg wait"></i>Com o cliente</span><span><i class="lg info"></i>Amanhã</span><span><i class="lg muted"></i>Programado</span><span><i class="lg ok"></i>Agendado</span><span class="demo-note">O número é a quantidade de prazos no dia. Toque para ver.</span></div>`;
+}
+
+function itemRow(it, showClient = true) {
+  const p = it.post;
+  return `<div class="list-row dl-row" data-act="open" data-id="${p.id}"><span class="dl-when ${it.tone}">${esc(it.tone === 'danger' ? 'Atrasado' : relDay(it.date))}<small>${esc(it.tone === 'danger' ? relDay(it.date) : fmtShort(it.date))}</small></span>
+    <div class="t"><b>${esc(p.title)}</b><small>${showClient ? `<i class="cdot" style="background:${esc(p.client_color)}"></i> ${esc(p.client_name)} · ` : ''}${esc(it.label)}${p.assignee_name ? ' · ' + esc(p.assignee_name) : ''}</small></div>${tag(primaryAlert(p, S.today))}</div>`;
+}
+
+// Lembretes
+const remTone = (r) => (r.done_at ? 'ok' : !r.due_date ? 'muted' : r.due_date < S.today ? 'danger' : r.due_date === S.today ? 'warn' : 'info');
+function remindersPanel({ clientId = null, limit = 8, full = false } = {}) {
+  const ids = clientId ? groupIds(client(clientId)) : null;
+  let list = S.reminders.filter((r) => !ids || ids.includes(r.client_id));
+  const open = list.filter((r) => !r.done_at).sort((a, b) => (a.due_date || '9').localeCompare(b.due_date || '9'));
+  const done = list.filter((r) => r.done_at);
+  const shown = full ? open : open.slice(0, limit);
+  const opts = clientTree().map(({ c, sub }) => `<option value="${c.id}" ${c.id === clientId ? 'selected' : ''}>${sub ? '  ↳ ' : ''}${esc(c.name)}</option>`).join('');
+  return `<section class="card rem"><div class="rem-head"><h3>${icon('bell')}Lembretes</h3>${!full && open.length > limit ? `<a href="#lembretes" class="btn ghost sm">Ver todos (${open.length})</a>` : ''}</div>
+    <form class="rem-add" data-remform><input class="input" name="title" placeholder="Novo lembrete. Ex.: pedir fotos da loja" required maxlength="200" aria-label="Novo lembrete">
+      <input class="input" name="due_date" type="date" value="${S.today}" aria-label="Data">
+      ${clientId ? `<input type="hidden" name="client_id" value="${esc(clientId)}">` : `<select class="input" name="client_id" aria-label="Cliente"><option value="">Geral da agência</option>${opts}</select>`}
+      <button class="btn primary sm">${icon('plus')}Adicionar</button></form>
+    <ul class="rem-list">${shown.map((r) => remItem(r, !clientId)).join('') || '<li class="demo-note rem-empty">Nenhum lembrete em aberto.</li>'}</ul>
+    ${full && done.length ? `<details class="rem-done"><summary>Concluídos nos últimos 7 dias (${done.length})</summary><ul class="rem-list">${done.map((r) => remItem(r, !clientId)).join('')}</ul></details>` : ''}
+  </section>`;
+}
+function remItem(r, showClient) {
+  const c = r.client_id && client(r.client_id);
+  const t = remTone(r);
+  return `<li class="rem-item${r.done_at ? ' done' : ''}"><label class="rem-check"><input type="checkbox" data-act="remdone" data-id="${esc(r.id)}" ${r.done_at ? 'checked' : ''} aria-label="Concluir"></label>
+    <div class="rem-body"><span>${esc(r.title)}</span><small>${r.due_date ? `<span class="rem-date ${t}">${esc(t === 'danger' ? 'Atrasado · ' + relDay(r.due_date) : relDay(r.due_date))}</span>` : ''}${showClient && c ? `<span><i class="cdot" style="background:${esc(c.color)}"></i> ${esc(c.name)}</span>` : showClient ? '<span>Geral</span>' : ''}</small></div>
+    <button class="icon-btn sm" data-act="remdel" data-id="${esc(r.id)}" aria-label="Excluir lembrete" title="Excluir">${icon('x')}</button></li>`;
+}
+
+// ---------- Visão geral (painel) ----------
+function viewHome() {
+  const open = S.posts.filter((p) => p.status !== 'publicado');
+  const items = deadlineItems(open);
   const late = actionableAlerts(open, S.today).filter((x) => x.alert.tone === 'danger').length;
-  const published = posts.filter((p) => p.status === 'publicado' && inDays(p, -30, 0)).length;
-  const next = posts.filter((p) => p.status !== 'publicado' && inDays(p, 0, 7)).sort((a, b) => a.publish_at.localeCompare(b.publish_at)).slice(0, 7);
-
-  const groups = [
-    { label: 'Produção', ids: ['ideia', 'briefing', 'design', 'revisao'], color: '#7a55a3' },
-    { label: 'Com o cliente', ids: ['aprovacao'], color: '#cd8737' },
-    { label: 'Agendado', ids: ['agendado'], color: '#2a63c4' },
-  ];
-  const people = S.users.filter((u) => u.active).map((u) => ({ u, mine: open.filter((p) => p.assignee_id === u.id) }));
-  const max = Math.max(1, ...people.map((x) => x.mine.length));
-  const unassigned = open.filter((p) => !p.assignee_id).length;
-
-  shell(`Olá, ${esc(S.me.name.split(' ')[0])}!`, 'Aqui está o resumo do seu dia', `
-    ${noticeStrip(open)}
-    <div class="sec-head"><div><h2>Visão geral</h2><p>Prazos, aprovações e carga da equipe em todos os clientes.</p></div>
-      <div class="acts"><a class="btn soft" href="#calendario">${icon('cal')}Abrir calendário</a><button class="btn primary" data-act="new">${icon('plus')}Novo post</button></div></div>
+  const today = items.filter((i) => i.date === S.today && i.tone !== 'ok').length;
+  const waiting = open.filter((p) => p.status === 'aprovacao').length;
+  const week = items.filter((i) => { const n = dayDiff(S.today, i.date); return n >= 0 && n < 7; }).length;
+  const upcoming = onePerPost(items.filter((i) => i.tone !== 'ok' && dayDiff(S.today, i.date) <= 2)).slice(0, 6);
+  shell(`Olá, ${esc(S.me.name.split(' ')[0])}!`, 'Prazos, lembretes e situação de todos os clientes', `
     <div class="kpis">
-      <button class="kpi" data-go="calendario"><span>Publicações nos próximos 7 dias</span><b>${week}</b></button>
-      <button class="kpi wait" data-go="aprovacoes"><span>Aguardando aprovação</span><b>${waiting}</b></button>
-      <button class="kpi alert" data-go="calendario" data-f="atrasados"><span>Atrasados ou no limite</span><b>${late}</b></button>
-      <button class="kpi ok" data-go="calendario" data-f="ok"><span>Publicados nos últimos 30 dias</span><b>${published}</b></button>
+      <button class="kpi alert" data-go="prazos"><span>Atrasados</span><b>${late}</b></button>
+      <button class="kpi warn" data-go="prazos"><span>Prazos que vencem hoje</span><b>${today}</b></button>
+      <button class="kpi wait" data-go="aprovacoes"><span>Aguardando o cliente</span><b>${waiting}</b></button>
+      <button class="kpi" data-go="prazos"><span>Prazos nos próximos 7 dias</span><b>${week}</b></button>
     </div>
-    <div class="grid2">
-      <section class="card"><h3>Próximas publicações</h3><div class="list">${next.map((p) => `
-        <div class="list-row" data-act="open" data-id="${p.id}"><div class="when"><b>${+p.publish_at.slice(8, 10)}</b><small>${wdShort(p.publish_at)} ${esc(p.publish_at.slice(11, 16))}</small></div>
-        <i class="cdot" style="background:${esc(p.client_color)}"></i><div class="t"><b>${esc(p.title)}</b><small>${esc(p.client_name)} · ${esc(FORMAT_LABEL[p.format])}</small></div>${tag(primaryAlert(p, S.today))}</div>`).join('') || '<p class="demo-note">Nada programado para os próximos 7 dias.</p>'}</div></section>
-      <section class="card"><h3>Carga da equipe</h3>
-        ${people.map(({ u, mine }) => `<div class="load-row"><div class="who">${avatar(u.name, u.color, true)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(u.name.split(' ')[0])}</span></div>
-          <div class="bar" style="width:${Math.max(4, (mine.length / max) * 100)}%">${groups.map((g) => { const n = mine.filter((p) => g.ids.includes(p.status)).length; return n ? `<i style="width:${(n / Math.max(1, mine.length)) * 100}%;background:${g.color}" title="${g.label}: ${n}"></i>` : ''; }).join('')}</div>
-          <b style="text-align:right;font-variant-numeric:tabular-nums">${mine.length}</b></div>`).join('')}
-        <div class="legend">${groups.map((g) => `<span><i style="background:${g.color}"></i>${g.label}</span>`).join('')}</div>
-        ${unassigned ? `<p style="margin:12px 0 0">${tag({ tone: 'muted', label: `${unassigned} ${unassigned === 1 ? 'post sem responsável' : 'posts sem responsável'}` })}</p>` : ''}
+    <div class="home-grid">
+      <section class="card"><div class="sec-head" style="margin-bottom:12px"><div><h3 style="margin:0">Prazos por cliente · próximos 14 dias</h3></div><a class="btn ghost sm" href="#prazos">Ver todos os prazos ${icon('right')}</a></div>
+        ${deadlineMatrix(14)}
+        ${upcoming.length ? `<h3 style="margin:18px 0 4px">Para resolver primeiro</h3><div class="list">${upcoming.map((i) => itemRow(i)).join('')}</div>` : ''}
       </section>
-    </div>`, datePill());
+      ${remindersPanel({ limit: 7 })}
+    </div>
+    <div class="sec-head"><div><h2>Clientes e grupos</h2><p>Ordenados pelo que precisa de atenção primeiro. Clique para abrir o ambiente do cliente.</p></div>
+      <div class="acts">${isAdmin() ? `<button class="btn line" data-act="client">${icon('plus')}Novo cliente</button>` : ''}<button class="btn primary" data-act="new">${icon('plus')}Novo post</button></div></div>
+    ${clientGrid()}`, datePill());
+}
+
+function viewClients() {
+  shell('Clientes e grupos', `${topClients().length} clientes e grupos · ${S.clients.length} empresas no total`, clientGrid(),
+    isAdmin() ? `<button class="btn primary" data-act="client">${icon('plus')}Novo cliente</button>` : '');
+}
+
+function viewDeadlines() {
+  const items = deadlineItems(S.posts.filter((p) => p.status !== 'publicado')).filter((i) => i.tone !== 'ok');
+  const groups = {};
+  for (const it of items) { const k = it.date < S.today ? 'late' : it.date; (groups[k] ||= []).push(it); }
+  const keys = Object.keys(groups).sort((a, b) => (a === 'late' ? -1 : b === 'late' ? 1 : a.localeCompare(b)));
+  shell('Prazos', 'Todos os prazos de etapa e de publicação, de todos os clientes', `
+    <section class="card"><h3>Mapa de prazos · próximas 4 semanas</h3>${deadlineMatrix(28)}</section>
+    <section class="card"><h3>Agenda de prazos</h3>${keys.map((k) => `<div class="ag-day"><h4 class="${k === 'late' ? 'bad' : k === S.today ? 'today' : ''}">${k === 'late' ? 'Atrasados' : `${esc(relDay(k))} <small>${esc(fmtLong(k))}</small>`}</h4><div class="list">${groups[k].map((i) => itemRow(i)).join('')}</div></div>`).join('') || '<p class="demo-note">Nenhum prazo em aberto.</p>'}</section>`,
+    `<button class="btn primary" data-act="new">${icon('plus')}Novo post</button>`);
+}
+
+function viewReminders() {
+  shell('Lembretes', 'Tarefas soltas da agência e de cada cliente', `<div style="max-width:820px">${remindersPanel({ full: true })}</div>`);
 }
 
 // ---------- Calendário (geral ou do cliente) ----------
@@ -235,30 +385,116 @@ function viewCalendarAll() {
     `<button class="btn primary" data-act="new">${icon('plus')}Novo post</button>`);
 }
 
-// ---------- Workspace do cliente ----------
+// ---------- Ambiente do cliente ----------
+const CLIENT_TABS = [['geral', 'chart', 'Visão geral'], ['cronograma', 'gantt', 'Cronograma'], ['editorial', 'book', 'Editorial'], ['calendario', 'cal', 'Calendário'], ['kanban', 'board', 'Kanban'], ['lista', 'list', 'Lista']];
 function viewClient() {
   const c = client(S.clientId);
-  if (!c) { shell('Cliente não encontrado', '', `<p>Este cliente não existe ou você não tem acesso.</p>`); return; }
+  if (!c) { shell('Cliente não encontrado', '', `<p>Este cliente não existe ou você não tem acesso.</p><a class="btn soft" href="#clientes">Ver clientes</a>`); return; }
   const subs = subsOf(c.id);
-  const ids = groupIds(c);
-  const posts = S.posts.filter((p) => ids.includes(p.client_id));
-  const tabs = [['kanban', 'board', 'Kanban'], ['calendario', 'cal', 'Calendário'], ['lista', 'list', 'Lista']];
+  const posts = postsOf(c);
+  const parent = isSub(c) && client(c.parent_id);
   let body = '';
   if (S.tab === 'kanban') body = kanban(posts);
   else if (S.tab === 'calendario') body = calendar(posts, { showClient: subs.length > 0 });
-  else body = listView(posts);
-  const parent = isSub(c) && client(c.parent_id);
-  const handles = [parent && `<span><a href="#cliente-${esc(parent.id)}">${esc(parent.name)}</a></span>`, c.instagram && `<span>${icon('ig')}${esc(c.instagram)}</span>`, c.linkedin && `<span>${icon('li')}${esc(c.linkedin)}</span>`].filter(Boolean).join('');
-  const subsBar = subs.length ? `<div class="subs-bar"><span>Subempresas</span>${subs.map((k) => `<a href="#cliente-${esc(k.id)}"><i class="cdot" style="background:${esc(k.color)}"></i>${esc(k.name)}</a>`).join('')}</div>` : '';
-  shell(`<span class="ws-head"><span class="ws-logo" style="background:${esc(c.color)}">${esc(c.name[0])}</span><span>${esc(c.name)}<div class="handles">${handles}</div></span></span>`, '', `
-    ${subsBar}${noticeStrip(posts.filter((p) => p.status !== 'publicado'), { limit: 4 })}
-    <div class="toolbar"><div class="tabs" role="tablist">${tabs.map(([id, ic, l]) => `<button role="tab" class="${S.tab === id ? 'on' : ''}" data-act="tab" data-tab="${id}" aria-selected="${S.tab === id}">${icon(ic)}${l}</button>`).join('')}</div>
-      <span class="grow"></span>
-      <a class="btn line" href="#aprovar-${esc(c.approval_token)}" title="Ver a página que o cliente recebe">${icon('eye')}Ver como cliente</a>
-      <button class="btn soft" data-act="copylink" data-client="${c.id}">${icon('link')}Link de aprovação</button>
-      ${isAdmin() && !parent ? `<button class="btn line" data-act="client" data-parent="${c.id}">${icon('plus')}Subempresa</button>` : ''}
-      <button class="btn primary" data-act="new" data-client="${c.id}">${icon('plus')}Novo post</button></div>
-    ${body}`);
+  else if (S.tab === 'lista') body = listView(posts);
+  else if (S.tab === 'cronograma') body = timeline(posts, subs.length > 0);
+  else if (S.tab === 'editorial') body = editorialView(c, posts);
+  else body = clientOverview(c, posts, subs);
+  const handles = [parent && `<span>${icon('brief')}<a href="#cliente-${esc(parent.id)}">${esc(parent.name)}</a></span>`, subs.length && `<span>${icon('brief')}Grupo · ${subs.length} ${subs.length === 1 ? 'empresa' : 'empresas'}</span>`, c.instagram && `<span>${icon('ig')}${esc(c.instagram)}</span>`, c.linkedin && `<span>${icon('li')}${esc(c.linkedin)}</span>`].filter(Boolean).join('');
+  const [tone, hl] = HEALTH[clientStats(c).health];
+  shell(`<span class="ws-head">${logoBox(c, 52)}<span>${esc(c.name)} <span class="tag ${tone}" style="vertical-align:middle;font-size:13px;letter-spacing:0"><span>${hl}</span></span><div class="handles">${handles}</div></span></span>`, '', `
+    <nav class="crumbs"><a href="#clientes">${icon('left')}Clientes</a>${parent ? ` / <a href="#cliente-${esc(parent.id)}">${esc(parent.name)}</a>` : ''}</nav>
+    <div class="toolbar"><div class="tabs" role="tablist">${CLIENT_TABS.map(([id, ic, l]) => `<button role="tab" class="${S.tab === id ? 'on' : ''}" data-act="tab" data-tab="${id}" aria-selected="${S.tab === id}">${icon(ic)}${l}</button>`).join('')}</div>
+</div>
+    ${body}`, `<div class="head-acts">
+      <a class="btn line sm" href="#aprovar-${esc(c.approval_token)}" title="Ver a página que o cliente recebe">${icon('eye')}Ver como cliente</a>
+      <button class="btn soft sm" data-act="copylink" data-client="${c.id}">${icon('link')}Link de aprovação</button>
+      ${isAdmin() ? `<button class="btn line sm" data-act="client" data-id="${c.id}">Editar</button>` : ''}
+      ${isAdmin() && !parent ? `<button class="btn line sm" data-act="client" data-parent="${c.id}">${icon('plus')}Subempresa</button>` : ''}
+      <button class="btn primary sm" data-act="new" data-client="${c.id}">${icon('plus')}Novo post</button></div>`);
+}
+
+function clientOverview(c, posts, subs) {
+  const st = clientStats(c);
+  const allItems = onePerPost(deadlineItems(st.open).filter((i) => i.tone !== 'ok' && dayDiff(S.today, i.date) <= 14));
+  const items = allItems.slice(0, 8);
+  const pub = posts.filter((p) => p.status === 'publicado' && p.publish_at && dayDiff(p.publish_at.slice(0, 10), S.today) <= 30).length;
+  const team = [...new Set(S.members.filter((m) => groupIds(c).includes(m.client_id)).map((m) => m.user_id))].map(user).filter(Boolean);
+  return `<div class="kpis">
+      <button class="kpi alert" data-act="tab" data-tab="lista"><span>Atrasados</span><b>${st.late}</b></button>
+      <button class="kpi wait" data-act="tab" data-tab="kanban"><span>Com o cliente</span><b>${st.waiting}</b></button>
+      <button class="kpi" data-act="tab" data-tab="cronograma"><span>Prazos em 7 dias</span><b>${st.week}</b></button>
+      <button class="kpi ok" data-act="tab" data-tab="calendario"><span>Publicados em 30 dias</span><b>${pub}</b></button></div>
+    <div class="home-grid">
+      <section class="card"><div class="sec-head" style="margin-bottom:8px"><h3 style="margin:0">Próximos prazos · 14 dias</h3>${allItems.length > items.length ? `<button class="btn ghost sm" data-act="tab" data-tab="cronograma">Ver os ${allItems.length} no cronograma ${icon('right')}</button>` : ''}</div><div class="list">${items.map((i) => itemRow(i, subs.length > 0)).join('') || `<div class="empty-ok">${icon('checkc')}Nenhum prazo pendente nas próximas 2 semanas.</div>`}</div></section>
+      ${remindersPanel({ clientId: c.id, limit: 6 })}
+    </div>
+    ${subs.length ? `<div class="sec-head"><div><h2>Empresas do grupo</h2></div></div><div class="cgrid">${subs.map((k) => clientCard(k)).join('')}</div>` : ''}
+    <section class="card"><h3>Sobre o cliente</h3><div class="about">
+      <div><small>Equipe</small><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">${team.map((u) => `<span class="person">${avatar(u.name, u.color, true)}${esc(u.name)}</span>`).join('') || '<span class="demo-note">Só administradores</span>'}</div></div>
+      <div><small>Aprovação pelo WhatsApp</small><p>${esc(c.whatsapp || 'Não cadastrado')}</p></div>
+      <div class="wide"><small>Observações</small><p>${esc(c.notes || 'Sem observações. Use a aba Editorial para registrar tom de voz e pilares.')}</p></div></div></section>`;
+}
+
+/** Cronograma (Gantt): cada post é uma barra do prazo da etapa até a publicação. */
+function timeline(posts, showClient) {
+  const start = addDays(S.today, -7);
+  const days = 35;
+  const end = addDays(start, days - 1);
+  const pos = (d) => (Math.max(0, Math.min(days, dayDiff(start, d) + 0.5)) / days) * 100;
+  const rows = posts.filter((p) => p.publish_at && (p.status !== 'publicado' || p.publish_at.slice(0, 10) >= start) && (p.publish_at.slice(0, 10) <= end || (p.due_at && p.due_at <= end)))
+    .sort((a, b) => a.publish_at.localeCompare(b.publish_at));
+  const noDate = posts.filter((p) => !p.publish_at && p.status !== 'publicado');
+  const head = Array.from({ length: days }, (_, i) => { const d = addDays(start, i); const wd = new Date(d + 'T12:00:00Z').getUTCDay(); return `<span class="${d === S.today ? 'is-today' : ''}${wd === 0 || wd === 6 ? ' wkd' : ''}${wd === 1 ? ' mon' : ''}" style="left:${(i / days) * 100}%;width:${100 / days}%">${wd === 1 || i === 0 ? `<em>${esc(fmtShort(d))}</em>` : ''}<b>${+d.slice(8)}</b></span>`; }).join('');
+  const todayX = pos(S.today);
+  return `<section class="card tl-card"><div class="sec-head" style="margin-bottom:10px"><div><h3 style="margin:0">Cronograma de produção</h3><p class="demo-note" style="margin:4px 0 0">Barra: do prazo da etapa atual até a publicação. ◆ prazo da etapa · ● publicação.</p></div>
+      <div class="legend">${STATUSES.map((s) => `<span><i style="background:${STATUS_COLOR[s.id]}"></i>${s.label}</span>`).join('')}</div></div>
+    <div class="tl-scroll"><div class="tl">
+      <div class="tl-row tl-headrow"><div class="tl-label"></div><div class="tl-track tl-days">${head}</div></div>
+      ${rows.map((p) => {
+        const pub = p.publish_at.slice(0, 10);
+        const from = p.due_at && p.due_at < pub && p.status !== 'agendado' ? p.due_at : pub;
+        const a = primaryAlert(p, S.today);
+        const late = a && a.tone === 'danger';
+        return `<div class="tl-row" data-act="open" data-id="${p.id}"><div class="tl-label"><b>${esc(p.title)}</b><small>${showClient ? `<i class="cdot" style="background:${esc(p.client_color)}"></i> ${esc(p.client_name)} · ` : ''}${esc(STATUS_LABEL[p.status])}${p.assignee_name ? ' · ' + esc(p.assignee_name.split(' ')[0]) : ''}</small></div>
+          <div class="tl-track"><i class="tl-today" style="left:${todayX}%"></i>
+            <span class="tl-bar${late ? ' late' : ''}" style="left:${pos(from)}%;width:${Math.max(0.01, pos(pub) - pos(from))}%;background:${STATUS_COLOR[p.status]}"></span>
+            ${from !== pub ? `<span class="tl-due${p.due_at < S.today ? ' late' : ''}" style="left:${pos(from)}%" title="Prazo da etapa: ${esc(fmtShort(p.due_at))}"></span>` : ''}
+            <span class="tl-pub" style="left:${pos(pub)}%;background:${STATUS_COLOR[p.status]}" title="Publicação: ${esc(fmtDT(p.publish_at))}"></span>
+            ${a && a.tone !== 'ok' && a.tone !== 'muted' ? `<span class="tl-tag" style="left:min(calc(${pos(pub)}% + 12px), calc(100% - 150px))">${tag(a)}</span>` : ''}</div></div>`;
+      }).join('') || '<p class="demo-note" style="padding:12px">Nenhum post com data neste período.</p>'}
+    </div></div>
+    ${noDate.length ? `<p class="demo-note" style="margin:12px 0 0">${noDate.length} ${noDate.length === 1 ? 'post ainda sem data' : 'posts ainda sem data'}: ${noDate.map((p) => esc(p.title)).join(', ')}.</p>` : ''}</section>`;
+}
+
+/** Linha editorial + ritmo e mix do mês. */
+function editorialView(c, posts) {
+  const ed = (typeof c.editorial === 'string' ? JSON.parse(c.editorial || '{}') : c.editorial) || {};
+  const freq = ed.frequencia || {};
+  const weekly = PLATFORMS.reduce((n, p) => n + (Number(freq[p.id]) || 0), 0);
+  // Ritmo: posts por semana nas últimas 4 e próximas 4 semanas, contra a meta semanal
+  const wkStart = addDays(S.today, -((new Date(S.today + 'T12:00:00Z').getUTCDay() + 6) % 7));
+  const weeks = Array.from({ length: 8 }, (_, i) => addDays(wkStart, (i - 4) * 7));
+  const counts = weeks.map((w) => posts.filter((p) => p.publish_at && p.publish_at.slice(0, 10) >= w && p.publish_at.slice(0, 10) < addDays(w, 7)).length);
+  const max = Math.max(1, weekly, ...counts);
+  const month = posts.filter((p) => p.publish_at && dayDiff(S.today, p.publish_at.slice(0, 10)) >= -30 && dayDiff(S.today, p.publish_at.slice(0, 10)) <= 30);
+  const mix = (arr, label) => { const tot = Math.max(1, arr.reduce((n, x) => n + x[1], 0)); return arr.filter((x) => x[1]).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div class="hbar"><span>${esc(label(k))}</span><div class="bar"><i style="width:${(n / tot) * 100}%;background:var(--purple-strong)"></i></div><b>${n}</b></div>`).join('') || '<p class="demo-note">Sem posts no período.</p>'; };
+  const fmts = mix(FORMATS.map((f) => [f.id, month.filter((p) => p.format === f.id).length]), (k) => FORMAT_LABEL[k]);
+  const plats = mix(PLATFORMS.map((f) => [f.id, month.filter((p) => p.platforms.includes(f.id)).length]), (k) => PLATFORMS.find((x) => x.id === k).label);
+  return `<div class="home-grid">
+    <form class="card ed-form" data-edform="${esc(c.id)}"><h3>Linha editorial</h3>
+      <label class="f">Pilares de conteúdo <small>separe por vírgula</small><input class="input" name="pilares" value="${esc((ed.pilares || []).join(', '))}" placeholder="Ex.: Dicas, Bastidores, Produto, Prova social"></label>
+      ${ed.pilares?.length ? `<div class="pillars">${ed.pilares.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
+      <label class="f">Tom de voz<textarea class="input" name="tom" placeholder="Como a marca fala">${esc(ed.tom || '')}</textarea></label>
+      <label class="f">Público<textarea class="input" name="publico" placeholder="Para quem falamos">${esc(ed.publico || '')}</textarea></label>
+      <label class="f">Hashtags fixas<input class="input" name="hashtags" value="${esc(ed.hashtags || '')}" placeholder="#marca #cidade"></label>
+      <div><label class="f">Meta de posts por semana</label><div class="freq">${PLATFORMS.map((p) => `<label>${icon(PLATFORM_ICON[p.id])}${p.label}<input class="input" type="number" min="0" max="21" name="f_${p.id}" value="${Number(freq[p.id]) || 0}"></label>`).join('')}</div></div>
+      <div><button class="btn primary">Salvar linha editorial</button></div></form>
+    <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
+      <section class="card"><h3>Ritmo de publicação</h3><p class="demo-note" style="margin:-6px 0 12px">Posts por semana${weekly ? ` · meta de ${weekly} por semana` : ''}. A semana atual está destacada.</p>
+        <div class="rhythm">${weekly ? `<i class="goal" style="bottom:${(weekly / max) * 100}%" title="Meta: ${weekly}"><span>meta ${weekly}</span></i>` : ''}${weeks.map((w, i) => `<div class="rb${i === 4 ? ' now' : ''}${weekly && counts[i] < weekly && i <= 4 ? ' low' : ''}"><b>${counts[i]}</b><i style="height:${(counts[i] / max) * 100}%"></i><span>${+w.slice(8)}/${+w.slice(5, 7)}</span></div>`).join('')}</div></section>
+      <section class="card"><h3>Mix dos últimos e próximos 30 dias</h3><div class="mixes"><div><small>Formatos</small>${fmts}</div><div><small>Plataformas</small>${plats}</div></div></section>
+    </div></div>`;
 }
 
 function postCard(p) {
@@ -310,19 +546,6 @@ function viewTeam() {
       <td style="font-variant-numeric:tabular-nums">${S.posts.filter((p) => p.assignee_id === u.id && p.status !== 'publicado').length}</td></tr>`).join('')}
     </tbody></table></div>`);
 }
-function viewClientsAdmin() {
-  if (!isAdmin()) return go('inicio');
-  shell('Clientes', 'Cada cliente tem seu workspace, calendário e link de aprovação.', `
-    <div class="sec-head"><div></div><div class="acts"><button class="btn primary" data-act="client">${icon('plus')}Novo cliente</button></div></div>
-    <div class="tbl-wrap"><table><thead><tr><th>Cliente</th><th>Redes</th><th>Equipe</th><th>Em aberto</th><th></th></tr></thead><tbody>
-    ${clientTree().map(({ c, sub }) => `<tr class="${sub ? 'sub-row' : ''}"><td><span style="display:flex;gap:10px;align-items:center${sub ? ';padding-left:28px' : ''}"><span class="ws-logo" style="width:36px;height:36px;font-size:15px;border-radius:10px;background:${esc(c.color)}">${esc(c.name[0])}</span><a href="#cliente-${esc(c.id)}"><b>${esc(c.name)}</b></a>${!sub && subsOf(c.id).length ? `<small class="demo-note">Grupo · ${subsOf(c.id).length} ${subsOf(c.id).length === 1 ? 'subempresa' : 'subempresas'}</small>` : ''}</span></td>
-      <td><small>${[c.instagram, c.linkedin].filter(Boolean).map(esc).join('<br>') || '—'}</small></td>
-      <td>${S.members.filter((m) => m.client_id === c.id).map((m) => user(m.user_id)).filter(Boolean).map((u) => avatar(u.name, u.color, true)).join(' ')}</td>
-      <td style="font-variant-numeric:tabular-nums">${S.posts.filter((p) => p.client_id === c.id && p.status !== 'publicado').length}</td>
-      <td style="white-space:nowrap"><button class="btn soft sm" data-act="copylink" data-client="${c.id}">${icon('link')}Link</button> <button class="btn line sm" data-act="client" data-id="${c.id}">Editar</button></td></tr>`).join('')}
-    </tbody></table></div>`);
-}
-
 function userForm(u) {
   const mine = new Set(S.members.filter((m) => m.user_id === u?.id).map((m) => m.client_id));
   modal({ title: u ? 'Editar usuário' : 'Novo usuário', wide: true, body: `<div class="fields">
@@ -493,6 +716,7 @@ async function openPost(id) {
 
 // ---------- Eventos globais ----------
 root.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-stop]')) return;
   const goEl = e.target.closest('[data-go]');
   if (goEl) { S.filter = goEl.dataset.f || null; return go(goEl.dataset.go); }
   const el = e.target.closest('[data-act]');
@@ -528,9 +752,50 @@ root.addEventListener('click', async (e) => {
       return modal({ title: fmtLong(day), submit: null, body: `<div class="list">${list.map((p) => `<div class="list-row" data-pid="${p.id}"><i class="cdot" style="background:${esc(p.client_color)}"></i><div class="t"><b>${esc(p.title)}</b><small>${esc(p.client_name)} · ${esc(p.publish_at.slice(11, 16))}</small></div>${tag(primaryAlert(p, S.today))}</div>`).join('')}</div>`,
         onReady: (f, close) => f.addEventListener('click', (ev) => { const r = ev.target.closest('[data-pid]'); if (r) { close(); openPost(r.dataset.pid); } }) });
     }
+    if (a === 'cardfilter') { S.cardFilter = el.dataset.f; return render(); }
+    if (a === 'remdone') {
+      const { reminder } = await api('PATCH', `/api/reminders/${el.dataset.id}`, { done: el.checked });
+      S.reminders = S.reminders.map((r) => (r.id === reminder.id ? { ...r, ...reminder } : r));
+      toast(el.checked ? 'Lembrete concluído' : 'Lembrete reaberto'); return render();
+    }
+    if (a === 'remdel') { await api('DELETE', `/api/reminders/${el.dataset.id}`); S.reminders = S.reminders.filter((r) => r.id !== el.dataset.id); return render(); }
+    if (a === 'cell') {
+      const c = client(el.dataset.client); const d = el.dataset.d;
+      const list = deadlineItems(postsOf(c).filter((p) => p.status !== 'publicado')).filter((i) => (d === 'late' ? i.date < S.today : i.date === d));
+      return modal({ title: `${c.name} · ${d === 'late' ? 'Atrasados' : fmtLong(d)}`, submit: null, wide: true, body: `<div class="list">${list.map((i) => itemRow(i, isSub(c) ? false : subsOf(c.id).length > 0).replace('data-act="open"', 'data-pid')).join('')}</div>`,
+        onReady: (f, close) => f.addEventListener('click', (ev) => { const r = ev.target.closest('[data-pid]'); if (r) { close(); openPost(r.dataset.id); } }) });
+    }
     if (a === 'user') return userForm(el.dataset.id && user(el.dataset.id));
     if (a === 'client') return clientForm(el.dataset.id && client(el.dataset.id), el.dataset.parent);
   } catch (err) { toast(err.message); }
+});
+root.addEventListener('submit', async (e) => {
+  const rf = e.target.closest('[data-remform]');
+  const ef = e.target.closest('[data-edform]');
+  if (!rf && !ef) return;
+  e.preventDefault();
+  try {
+    if (rf) {
+      const { reminder } = await api('POST', '/api/reminders', { title: rf.title.value, due_date: rf.due_date.value || null, client_id: rf.client_id.value || null });
+      S.reminders.push(reminder); toast('Lembrete criado'); render();
+    } else {
+      const f = ef;
+      const body = { pilares: f.pilares.value.split(',').map((x) => x.trim()).filter(Boolean), tom: f.tom.value, publico: f.publico.value, hashtags: f.hashtags.value,
+        frequencia: Object.fromEntries(PLATFORMS.map((p) => [p.id, Number(f['f_' + p.id].value) || 0])) };
+      const { editorial } = await api('PUT', `/api/clients/${ef.dataset.edform}/editorial`, body);
+      const c = client(ef.dataset.edform); c.editorial = editorial; toast('Linha editorial salva'); render();
+    }
+  } catch (err) { toast(err.message); }
+});
+root.addEventListener('input', (e) => {
+  if (e.target.id !== 'cq') return;
+  S.q = e.target.value;
+  const pos = e.target.selectionStart;
+  render();
+  const inp = document.getElementById('cq'); inp?.focus(); try { inp?.setSelectionRange(pos, pos); } catch {}
+});
+root.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.matches?.('.ccard')) { S.filter = null; go(e.target.dataset.go); }
 });
 // Botões de ação dentro da gaveta e de modais (fora do #root)
 document.addEventListener('click', (e) => {

@@ -19,6 +19,11 @@ const clients = [
   { id: 'c1', name: 'Grupo Bem Viver', color: '#2f8f83', instagram: '@clinicabemviver', linkedin: 'Clínica Bem Viver', whatsapp: '5585999990001', approval_token: 'bemviver7k2', notes: 'Tom acolhedor, evitar termos técnicos.', active: 1 },
   { id: 'c2', name: 'Café Aroma da Serra', color: '#a5532a', instagram: '@aromadaserra', linkedin: '', whatsapp: '5585999990002', approval_token: 'aroma3x9', notes: '', active: 1 },
   { id: 'c3', name: 'Construtora Horizonte', color: '#2a63c4', instagram: '@horizonteconstrutora', linkedin: 'Construtora Horizonte', whatsapp: '5585999990003', approval_token: 'horizonte5q1', notes: 'Prioridade LinkedIn.', active: 1 },
+  { id: 'c5', name: 'Bem Viver Odonto', parent_id: 'c1', color: '#3f7fbf', instagram: '@bemviverodonto', linkedin: '', whatsapp: '5585999990005', approval_token: 'odonto2v7', notes: '', active: 1 },
+  { id: 'c6', name: 'Ótica Visão Clara', color: '#6a4fb3', instagram: '@visaoclara', linkedin: '', whatsapp: '5585999990006', approval_token: 'otica4n8', notes: '', active: 1 },
+  { id: 'c7', name: 'Padaria Trigo Bom', color: '#c9822b', instagram: '@trigobom', linkedin: '', whatsapp: '5585999990007', approval_token: 'trigo6h3', notes: '', active: 1 },
+  { id: 'c8', name: 'Escola Crescer', color: '#2f9e5b', instagram: '@escolacrescer', linkedin: 'Escola Crescer', whatsapp: '5585999990008', approval_token: 'crescer1z5', notes: '', active: 1 },
+  { id: 'c9', name: 'Moda Linha Fina', color: '#8a8a8a', instagram: '@linhafina', linkedin: '', whatsapp: '', approval_token: 'linha9k2', notes: 'Contrato começa em janeiro.', active: 1 },
   { id: 'c4', name: 'Studio Pilates Ser', parent_id: 'c1', color: '#b83f73', instagram: '@pilatesser', linkedin: '', whatsapp: '5585999990004', approval_token: 'pilates8m4', notes: '', active: 1 },
 ];
 const members = [
@@ -53,6 +58,14 @@ const seed = [
   ['c4', 'Benefícios do pilates para gestantes', 'feed', 'briefing', 'u4', 3, dt(9, '12:00'), ['instagram']],
   ['c4', 'Desafio 21 dias', 'reels', 'publicado', 'u3', -4, dt(-2, '07:00'), ['instagram']],
   ['c4', 'Conheça as instrutoras', 'carrossel', 'ideia', null, 6, dt(14, '12:00'), ['instagram']],
+  ['c5', 'Clareamento: mitos e verdades', 'carrossel', 'design', 'u2', 2, dt(6, '12:00'), ['instagram']],
+  ['c5', 'Campanha sorriso de fim de ano', 'reels', 'aprovacao', 'u3', 1, dt(4, '18:00'), ['instagram'], { approval_requested_at: d(-1) + 'T11:00:00Z' }],
+  ['c6', 'Lentes para quem usa tela o dia todo', 'carrossel', 'revisao', 'u4', 1, dt(3, '12:00'), ['instagram']],
+  ['c6', 'Promoção de armações', 'feed', 'agendado', 'u3', -1, dt(2, '10:00'), ['instagram']],
+  ['c7', 'Pão de Natal: encomendas abertas', 'reels', 'design', 'u2', -1, dt(2, '07:00'), ['instagram']],
+  ['c7', 'Bastidores da fornada', 'stories', 'briefing', 'u4', 3, dt(8, '06:30'), ['instagram']],
+  ['c8', 'Matrículas 2027 abertas', 'carrossel', 'agendado', 'u4', -2, dt(1, '09:00'), ['instagram', 'linkedin']],
+  ['c8', 'Feira de ciências: resultados', 'feed', 'ideia', 'u3', 9, dt(16, '10:00'), ['instagram']],
 ];
 const posts = seed.map(([client_id, title, format, status, assignee_id, due, publish_at, platforms, extra = {}], i) => ({
   id: `p${i + 1}`, client_id, title, format, status, assignee_id, due_at: d(due), publish_at, platforms,
@@ -68,6 +81,17 @@ const comments = [
 const assets = [
   { id: 'a1', post_id: 'p3', version: 1, filename: 'checkup-v1.png', created_at: d(-4) + 'T10:00:00Z' },
   { id: 'a2', post_id: 'p3', version: 2, filename: 'checkup-v2.png', created_at: d(-3) + 'T08:40:00Z' },
+];
+
+clients[0].editorial = { pilares: ['Prevenção', 'Equipe', 'Bastidores', 'Depoimentos'], tom: 'Acolhedor e próximo, sem termos técnicos.', publico: 'Famílias da região, 30 a 55 anos.', hashtags: '#bemviver #saude', frequencia: { instagram: 3, linkedin: 1, facebook: 0, tiktok: 0 } };
+const reminders = [
+  { id: 'r1', client_id: 'c2', title: 'Pedir fotos novas da loja para o lançamento de Natal', due_date: d(-1), done_at: null },
+  { id: 'r2', client_id: null, title: 'Fechar o planejamento de janeiro com a equipe', due_date: d(0), done_at: null },
+  { id: 'r3', client_id: 'c3', title: 'Confirmar data da entrega de chaves com o cliente', due_date: d(1), done_at: null },
+  { id: 'r4', client_id: 'c1', title: 'Enviar relatório mensal de resultados', due_date: d(3), done_at: null },
+  { id: 'r5', client_id: 'c9', title: 'Reunião de briefing inicial', due_date: d(6), done_at: null },
+  { id: 'r6', client_id: null, title: 'Renovar banco de imagens', due_date: null, done_at: null },
+  { id: 'r7', client_id: 'c4', title: 'Agendar gravação com as instrutoras', due_date: d(-2), done_at: d(-1) + 'T10:00:00Z' },
 ];
 
 let logged = false;
@@ -134,6 +158,18 @@ export async function handle(method, path, body = {}) {
     }
   }
 
+  if (seg[0] === 'reminders') {
+    if (M === 'GET') return { reminders: reminders.map((r) => ({ ...r })) };
+    if (M === 'POST') { if (!body.title) err('Escreva o lembrete.'); const r = { id: id('r'), client_id: body.client_id || null, title: body.title, due_date: body.due_date || null, done_at: null }; reminders.push(r); return { reminder: { ...r } }; }
+    const r = reminders.find((x) => x.id === seg[1]);
+    if (!r) err('Lembrete não encontrado.', 404);
+    if (M === 'DELETE') { reminders.splice(reminders.indexOf(r), 1); return { ok: true }; }
+    if ('done' in body) r.done_at = body.done ? nowIso() : null;
+    if ('title' in body) r.title = body.title;
+    if ('due_date' in body) r.due_date = body.due_date;
+    return { reminder: { ...r } };
+  }
+
   if (seg[0] === 'users') {
     if (M === 'POST') {
       if (!body.name || !body.email || !body.password || body.password.length < 8) err('Informe nome, e-mail e senha (mín. 8 caracteres).');
@@ -150,6 +186,7 @@ export async function handle(method, path, body = {}) {
   if (seg[0] === 'clients') {
     if (M === 'POST') { if (!body.name) err('Informe o nome do cliente.'); const c = { id: id('c'), active: 1, approval_token: Math.random().toString(36).slice(2, 12), ...body }; clients.push(c); return { id: c.id }; }
     const c = clients.find((x) => x.id === seg[1]);
+    if (seg[2] === 'editorial') { c.editorial = body; return { editorial: body }; }
     if (seg[2] === 'approval-link') { c.approval_token = Math.random().toString(36).slice(2, 12); return { approval_token: c.approval_token }; }
     Object.assign(c, body); return { ok: true };
   }
