@@ -1,5 +1,6 @@
 import { api, approvalUrl, DEMO } from './api.js';
 import { STATUSES, STATUS_LABEL, PLATFORMS, FORMATS, ALERT_FILTERS, postAlerts, primaryAlert, actionableAlerts, matchesFilter, dayDiff, todayIn } from './deadlines.js';
+import { thumb, previewHtml, mediaSrc } from './preview.js';
 import { esc, icon, PLATFORM_ICON, avatar, fmtLong, fmtShort, fmtDT, monthTitle, WEEKDAYS, wdShort, addDays, ago, tag, toast, copyText, modal } from './ui.js';
 
 const LOGO = window.TARG_LOGO || '/img/logo-targ.png';
@@ -506,7 +507,7 @@ function timeline(posts, showClient) {
         const from = p.due_at && p.due_at < pub && p.status !== 'agendado' ? p.due_at : pub;
         const a = primaryAlert(p, S.today);
         const late = a && a.tone === 'danger';
-        return `<div class="tl-row" data-act="open" data-id="${p.id}"><div class="tl-label"><b>${esc(p.title)}</b><small>${showClient ? `<i class="cdot" style="background:${esc(p.client_color)}"></i> ${esc(p.client_name)} · ` : ''}${esc(STATUS_LABEL[p.status])}${p.assignee_name ? ' · ' + esc(p.assignee_name.split(' ')[0]) : ''}</small></div>
+        return `<div class="tl-row" data-act="preview" data-id="${p.id}" title="Ver prévia do post"><div class="tl-label">${thumb(p, FORMAT_LABEL[p.format][0])}<div class="tl-txt"><b>${esc(p.title)}</b><small>${showClient ? `<i class="cdot" style="background:${esc(p.client_color)}"></i> ${esc(p.client_name)} · ` : ''}${esc(STATUS_LABEL[p.status])}${p.assignee_name ? ' · ' + esc(p.assignee_name.split(' ')[0]) : ''}</small></div></div>
           <div class="tl-track"><i class="tl-today" style="left:${todayX}%"></i>
             <span class="tl-bar${late ? ' late' : ''}" style="left:${pos(from)}%;width:${Math.max(0.01, pos(pub) - pos(from))}%;background:${STATUS_COLOR[p.status]}"></span>
             ${from !== pub ? `<span class="tl-due${p.due_at < S.today ? ' late' : ''}" style="left:${pos(from)}%" title="Prazo da etapa: ${esc(fmtShort(p.due_at))}"></span>` : ''}
@@ -551,10 +552,11 @@ function postCard(p) {
   const alerts = postAlerts(p, S.today).filter((a) => (a.tone !== 'ok' || p.status === 'publicado' || p.status === 'agendado') && !(isClient() && a.code === 'sem_responsavel'));
   return `<article class="pcard" draggable="${!isClient()}" data-id="${p.id}" data-act="open" style="--cc:${esc(p.client_color)}">
     <div class="row"><span class="fmt">${esc(FORMAT_LABEL[p.format])}</span><span class="plat">${p.platforms.map((x) => icon(PLATFORM_ICON[x])).join('')}</span></div>
+    ${mediaSrc(p) ? `<div class="pcard-art">${thumb(p)}</div>` : ''}
     <div class="title">${esc(p.title)}</div>
     ${S.route === 'cliente' && p.client_id !== S.clientId ? `<div class="row"><small class="sub-name"><i class="cdot" style="background:${esc(p.client_color)}"></i>${esc(p.client_name)}</small></div>` : ''}
     ${alerts.length ? `<div class="row">${alerts.slice(0, 2).map((a) => tag(a)).join('')}</div>` : ''}
-    <div class="meta">${icon('cal')}<span>${esc(fmtDT(p.publish_at))}</span><span class="sp"></span>${p.comment_count ? `<span>${icon('msg')}${p.comment_count}</span>` : ''}${avatar(p.assignee_name, p.assignee_color, true)}</div>
+    <div class="meta">${icon('cal')}<span>${esc(fmtDT(p.publish_at))}</span><span class="sp"></span>${p.comment_count ? `<span>${icon('msg')}${p.comment_count}</span>` : ''}<button type="button" class="icon-btn sm" data-act="preview" data-id="${p.id}" title="Ver prévia" aria-label="Ver prévia">${icon('eye')}</button>${avatar(p.assignee_name, p.assignee_color, true)}</div>
   </article>`;
 }
 function kanban(posts) {
@@ -579,7 +581,7 @@ function approvalCard(p, art) {
     ${art}
     <div><h3>${esc(p.title)}</h3><div style="display:flex;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:14px"><span>${icon('cal')} ${esc(fmtDT(p.publish_at))}</span><span>${esc(FORMAT_LABEL[p.format])}</span><span class="plat">${p.platforms.map((x) => icon(PLATFORM_ICON[x])).join('')}</span>${topClients().length > 1 ? `<span><i class="cdot" style="background:${esc(p.client_color)}"></i> ${esc(p.client_name)}</span>` : ''}</div>
       ${p.caption ? `<div class="cap">${esc(p.caption)}</div>` : ''}
-      <div class="acts"><button class="btn primary" data-act="aprovar" data-id="${p.id}">${icon('check')}Aprovar</button><button class="btn line" data-act="ajustes" data-id="${p.id}">Pedir ajustes</button><button class="btn ghost" data-act="open" data-id="${p.id}">${icon('msg')}Comentários</button></div>
+      <div class="acts"><button class="btn primary" data-act="aprovar" data-id="${p.id}">${icon('check')}Aprovar</button><button class="btn line" data-act="ajustes" data-id="${p.id}">Pedir ajustes</button><button class="btn ghost" data-act="preview" data-id="${p.id}">${icon('eye')}Prévia</button><button class="btn ghost" data-act="open" data-id="${p.id}">${icon('msg')}Comentários</button></div>
       <form data-ajform="${p.id}" hidden style="margin-top:10px;display:flex;flex-direction:column;gap:8px"><textarea class="input" name="comment" placeholder="O que você gostaria de mudar?" required></textarea><div class="acts"><button class="btn purple">${icon('send')}Enviar ajustes</button></div></form>
     </div></article>`;
 }
@@ -784,7 +786,7 @@ async function openPost(id) {
         ${comments.map((m) => `<div class="msg ${m.kind}">${avatar(m.author_name, user(m.user_id)?.color || p.client_color, true)}<div class="bubble"><small>${esc(m.author_name)} · ${esc(ago(m.created_at))}${m.kind === 'approved' ? ' · aprovou' : m.kind === 'changes' ? ' · pediu ajustes' : ''}</small>${esc(m.body)}</div></div>`).join('') || '<p class="demo-note" style="margin:0">Nenhum comentário ainda.</p>'}
         <div style="display:flex;gap:8px"><input class="input" id="newc" placeholder="Escreva um comentário"><button type="button" class="btn soft" data-comment>${icon('send')}Enviar</button></div></div></div>
     </form>
-    <footer><button type="button" class="btn ghost" data-del style="margin-right:auto;color:var(--danger)">${icon('trash')}Excluir</button><button type="button" class="btn line" data-close>Fechar</button><button class="btn primary" form="pf">Salvar alterações</button></footer>
+    <footer><button type="button" class="btn ghost" data-del style="margin-right:auto;color:var(--danger)">${icon('trash')}Excluir</button><button type="button" class="btn soft" data-act="preview" data-id="${p.id}">${icon('eye')}Ver prévia</button><button type="button" class="btn line" data-close>Fechar</button><button class="btn primary" form="pf">Salvar alterações</button></footer>
   </aside>`;
   const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = (e) => e.key === 'Escape' && !document.querySelectorAll('.overlay')[1] && close();
@@ -848,7 +850,7 @@ function openPostClient(p, comments, assets) {
         ${p.caption ? `<div class="wide"><small>Legenda</small><div class="cap">${esc(p.caption)}</div></div>` : ''}</div>${art}`}
       ${thread}
     </form>
-    <footer>${edit ? `<button type="button" class="btn ghost" data-del style="margin-right:auto;color:var(--danger)">${icon('trash')}Excluir</button>` : ''}<button type="button" class="btn line" data-close>Fechar</button>${edit ? '<button class="btn primary" form="pf">Salvar</button>' : ''}</footer>
+    <footer>${edit ? `<button type="button" class="btn ghost" data-del style="margin-right:auto;color:var(--danger)">${icon('trash')}Excluir</button>` : ''}<button type="button" class="btn soft" data-act="preview" data-id="${p.id}">${icon('eye')}Ver prévia</button><button type="button" class="btn line" data-close>Fechar</button>${edit ? '<button class="btn primary" form="pf">Salvar</button>' : ''}</footer>
   </aside>`;
   const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = (e) => e.key === 'Escape' && close();
@@ -889,6 +891,19 @@ async function review(id, action, comment) {
   toast(action === 'aprovar' ? 'Aprovado! O post foi para Aprovados.' : 'Pedido de ajuste enviado para a equipe.');
 }
 
+/** Prévia de como o post fica na rede social (aba por plataforma do post). */
+function showPreview(id) {
+  const p = S.posts.find((x) => x.id === id);
+  if (!p) return;
+  const c = client(p.client_id) || { name: p.client_name, color: p.client_color };
+  modal({ title: p.title, submit: null, body: `<div data-pv>${previewHtml(p, c)}</div><div class="pv-foot"><span class="demo-note">${esc(STATUS_LABEL[p.status])} · ${esc(fmtDT(p.publish_at))}</span><button type="button" class="btn purple sm" data-openpost>${icon('eye')}Abrir post</button></div>`,
+    onReady: (f, close) => f.addEventListener('click', (ev) => {
+      const t = ev.target.closest('[data-pvplat]');
+      if (t) f.querySelector('[data-pv]').innerHTML = previewHtml(p, c, t.dataset.pvplat);
+      if (ev.target.closest('[data-openpost]')) { close(); openPost(p.id); }
+    }) });
+}
+
 // ---------- Eventos globais ----------
 root.addEventListener('click', async (e) => {
   if (e.target.closest('[data-stop]')) return;
@@ -900,6 +915,7 @@ root.addEventListener('click', async (e) => {
   const post = el.dataset.id && S.posts.find((p) => p.id === el.dataset.id);
   try {
     if (a === 'open') return openPost(el.dataset.id);
+    if (a === 'preview') return showPreview(el.dataset.id);
     if (a === 'menu') { S.menu = !S.menu; return document.querySelector('.app').classList.toggle('menu', S.menu); }
     if (a === 'logout') { await api('POST', '/api/auth/logout'); S.me = null; location.hash = ''; return renderLogin(); }
     if (a === 'new') return newPost(el.dataset.client || S.clientId);
@@ -978,6 +994,7 @@ document.addEventListener('click', (e) => {
   else if (el.dataset.act === 'reagendar') reagendar(post);
   else if (el.dataset.act === 'status') patchPost(post.id, { status: el.dataset.s }).then(() => toast(`Movido para ${STATUS_LABEL[el.dataset.s]}`));
   else if (el.dataset.act === 'open') openPost(post.id);
+  else if (el.dataset.act === 'preview') showPreview(post.id);
 });
 
 // Arrastar e soltar no Kanban

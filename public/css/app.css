@@ -473,3 +473,65 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--surface-2)}
 .rem-item{flex-wrap:wrap}
 .rem-item .rem-body{flex:1 1 200px;min-width:0}
 .rem-acts{flex:0 0 auto;margin-left:auto}
+
+/* Miniaturas da arte */
+.thumb{position:relative;display:inline-grid;place-items:center;flex:none;width:40px;height:50px;border-radius:8px;overflow:hidden;background:var(--surface-2);border:1px solid var(--line);color:#fff;font-weight:800;font-size:15px}
+.thumb img,.thumb video{width:100%;height:100%;object-fit:cover;display:block}
+.thumb.ph{border-color:transparent;opacity:.85}
+.thumb-play{position:absolute;inset:auto auto 4px 4px;width:0;height:0;border-left:8px solid #fff;border-top:5px solid transparent;border-bottom:5px solid transparent;filter:drop-shadow(0 0 2px #0008)}
+.tl-row{grid-template-columns:280px minmax(0,1fr);min-height:62px}
+.tl-label{display:flex;align-items:center;gap:10px}
+.tl-txt{min-width:0}
+.pcard-art .thumb{width:100%;height:auto;aspect-ratio:4/5;max-height:180px;border-radius:8px}
+.pcard .meta .icon-btn.sm:hover{color:var(--purple);background:var(--purple-soft)}
+
+/* Prévia do post na rede social */
+.pv-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.pv-tabs button{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-weight:600;font-size:13px;cursor:pointer;color:var(--muted)}
+.pv-tabs button.on{background:var(--purple-strong);border-color:transparent;color:#fff}
+.pv-stage{display:flex;justify-content:center;background:var(--surface-2);border-radius:14px;padding:16px 10px}
+.pv-note{margin:8px 0 0;color:var(--muted);font-size:13px;text-align:center}
+.pv-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.pv-ig,.pv-li{width:min(380px,100%);background:#fff;color:#111;border-radius:12px;border:1px solid #dbdbdb;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:14px}
+.pv-ig header,.pv-li header{display:flex;align-items:center;gap:10px;padding:10px 12px}
+.pv-ig header b{font-size:14px}
+.pv-ig .sp,.pv-li .sp,.pv-actions .sp{flex:1}
+.pv-av{width:32px;height:32px;border-radius:50%;display:inline-grid;place-items:center;color:#fff;font-weight:700;flex:none;box-shadow:0 0 0 2px #fff,0 0 0 3.5px #d62976}
+.pv-av.sq{border-radius:6px;width:44px;height:44px;box-shadow:none;font-size:18px}
+.pv-media{position:relative;background:#000;display:grid;place-items:center}
+.pv-media.sq{aspect-ratio:4/5}
+.pv-media img,.pv-media video{width:100%;height:100%;object-fit:cover;display:block}
+.pv-li .pv-media img,.pv-li .pv-media video{height:auto;max-height:480px;object-fit:contain}
+.pv-ph{width:100%;height:100%;min-height:260px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#fff;text-align:center;padding:20px}
+.pv-ph b{font-size:20px;line-height:1.2}.pv-ph small{opacity:.8}
+.pv-file{color:#fff;padding:40px 20px}
+.pv-count{position:absolute;top:10px;right:10px;background:#000a;color:#fff;font-size:12px;padding:2px 8px;border-radius:999px}
+.pv-actions{display:flex;gap:14px;padding:10px 12px 4px}
+.pv-dots{display:flex;gap:4px;justify-content:center;margin-top:-18px;padding-bottom:6px}
+.pv-dots i{width:6px;height:6px;border-radius:50%;background:#c7c7c7}.pv-dots i.on{background:#0095f6}
+.pv-cap{padding:4px 12px 4px;white-space:pre-wrap;line-height:1.4;max-height:9.8em;overflow:auto}
+.pv-tag{color:#00376b}
+.pv-muted{color:#8e8e8e}
+.pv-when{padding:2px 12px 12px;color:#8e8e8e;font-size:11px;text-transform:uppercase;letter-spacing:.02em}
+.pv-ig-v{position:relative;width:min(300px,100%);aspect-ratio:9/16;border-radius:14px;overflow:hidden;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.pv-v-media{position:absolute;inset:0;display:grid;place-items:center}
+.pv-v-media img,.pv-v-media video{width:100%;height:100%;object-fit:cover}
+.pv-v-top{position:absolute;top:10px;left:12px;right:12px;font-size:17px}
+.pv-bar{display:block;height:3px;border-radius:2px;background:#fff9}
+.pv-v-bottom{position:absolute;left:0;right:0;bottom:0;padding:40px 52px 14px 12px;background:linear-gradient(transparent,#000b)}
+.pv-v-bottom p{margin:8px 0 6px;font-size:13px;line-height:1.35;max-height:4.1em;overflow:hidden;white-space:pre-wrap}
+.pv-v-user{display:flex;align-items:center;gap:8px;font-size:14px}
+.pv-v-user .pv-av{width:28px;height:28px;box-shadow:none}
+.pv-follow{border:1px solid #fff9;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:600}
+.pv-v-music{display:flex;align-items:center;gap:6px;font-size:12px}.pv-v-music svg{width:14px;height:14px}
+.pv-v-side{position:absolute;z-index:1;right:10px;bottom:20px;display:flex;flex-direction:column;gap:18px}
+.pv-ph.v{min-height:100%}
+.pv-li header{align-items:flex-start}
+.pv-li header div{display:flex;flex-direction:column;line-height:1.3}
+.pv-li header b{font-size:14px}.pv-li header small{color:#666;font-size:12px;display:flex;align-items:center;gap:4px}
+.pv-li header small svg{width:12px;height:12px}
+.pv-li-text{padding:0 12px 10px;white-space:pre-wrap;line-height:1.45;max-height:9em;overflow:auto}
+.pv-li-text .pv-tag{color:#0a66c2;font-weight:600}
+.pv-li-actions{display:flex;justify-content:space-around;border-top:1px solid #e8e8e8;padding:6px 4px;color:#555;font-weight:600;font-size:13px}
+.pv-li-actions span{display:flex;align-items:center;gap:6px;padding:6px}
+.pv-li-actions svg{width:18px;height:18px}

@@ -79,9 +79,14 @@ const comments = [
   { id: 'm2', post_id: 'p3', user_id: 'u4', author_name: 'Carla Dias', kind: 'status', body: 'Moveu de Design para Em aprovação', created_at: d(-3) + 'T09:00:00Z' },
   { id: 'm3', post_id: 'p8', user_id: null, author_name: 'Café Aroma da Serra', kind: 'changes', body: 'Podem trocar a música por algo mais natalino?', created_at: d(-2) + 'T15:10:00Z' },
 ];
+// Artes de exemplo (SVG gerado) para mostrar miniaturas e prévias
+const art = (t, c1, c2) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><rect width="800" height="1000" fill="url(#g)"/><circle cx="640" cy="180" r="140" fill="#fff2"/><text x="60" y="760" font-family="Arial" font-weight="700" font-size="64" fill="#fff">${t}</text></svg>`);
 const assets = [
-  { id: 'a1', post_id: 'p3', version: 1, filename: 'checkup-v1.png', created_at: d(-4) + 'T10:00:00Z' },
-  { id: 'a2', post_id: 'p3', version: 2, filename: 'checkup-v2.png', created_at: d(-3) + 'T08:40:00Z' },
+  { id: 'a1', post_id: 'p3', version: 1, filename: 'checkup-v1.png', created_at: d(-4) + 'T10:00:00Z', url: art('Check-up anual', '#2f8f83', '#1d5c54') },
+  { id: 'a2', post_id: 'p3', version: 2, filename: 'checkup-v2.png', created_at: d(-3) + 'T08:40:00Z', url: art('Check-up anual', '#2f8f83', '#532c79') },
+  { id: 'a3', post_id: 'p9', version: 1, filename: 'receita.png', created_at: d(-1) + 'T10:00:00Z', url: art('Café gelado', '#a5532a', '#cd8737') },
+  { id: 'a4', post_id: 'p10', version: 1, filename: 'promo.png', created_at: d(-2) + 'T10:00:00Z', url: art('Aniversário', '#cd8737', '#532c79') },
+  { id: 'a5', post_id: 'p8', version: 1, filename: 'blend.png', created_at: d(-2) + 'T10:00:00Z', url: art('Blend de Natal', '#7a2f1d', '#a5532a') },
 ];
 
 clients[0].editorial = { pilares: ['Prevenção', 'Equipe', 'Bastidores', 'Depoimentos'], tom: 'Acolhedor e próximo, sem termos técnicos.', publico: 'Famílias da região, 30 a 55 anos.', hashtags: '#bemviver #saude', frequencia: { instagram: 3, linkedin: 1, facebook: 0, tiktok: 0 } };
@@ -91,7 +96,8 @@ const enrich = (p) => {
   const c = clients.find((x) => x.id === p.client_id);
   const u = users.find((x) => x.id === p.assignee_id);
   return { ...p, client_name: c?.name, client_color: c?.color, assignee_name: u?.name || null, assignee_color: u?.color || null,
-    comment_count: comments.filter((m) => m.post_id === p.id).length };
+    comment_count: comments.filter((m) => m.post_id === p.id).length,
+    asset_url: assets.filter((x) => x.post_id === p.id && x.url).sort((x, y) => y.version - x.version)[0]?.url || null };
 };
 const me = () => logged;
 const label = (s) => STATUSES.find((x) => x.id === s)?.label;
