@@ -1,5 +1,5 @@
 // Banco em memória para a prévia (dados de exemplo, datas relativas a hoje).
-import { todayIn, STATUSES } from './deadlines.js';
+import { todayIn, STATUSES, ownerFor, defaultChecklist } from './deadlines.js';
 import { addDays } from './ui.js';
 
 const T = todayIn();
@@ -10,10 +10,11 @@ const id = (p) => `${p}${++seq}`;
 const nowIso = () => new Date().toISOString();
 
 const users = [
-  { id: 'u1', name: 'Rafael', email: 'rafael@targ.studio', role: 'admin', job_title: 'Direção', color: '#532c79', active: 1 },
-  { id: 'u2', name: 'Ana Lima', email: 'ana@targ.studio', role: 'member', job_title: 'Design', color: '#cd8737', active: 1 },
-  { id: 'u3', name: 'Bruno Costa', email: 'bruno@targ.studio', role: 'member', job_title: 'Social media', color: '#2f8f83', active: 1 },
-  { id: 'u4', name: 'Carla Dias', email: 'carla@targ.studio', role: 'member', job_title: 'Redação', color: '#b83f73', active: 1 },
+  { id: 'u1', name: 'Rafael', email: 'rafael@targ.studio', role: 'admin', job_title: 'Direção', area: null, color: '#532c79', active: 1 },
+  { id: 'u2', name: 'Ana Lima', email: 'ana@targ.studio', role: 'member', job_title: 'Design', area: 'design', color: '#cd8737', active: 1 },
+  { id: 'u3', name: 'Bruno Costa', email: 'bruno@targ.studio', role: 'member', job_title: 'Social media', area: 'social', color: '#2f8f83', active: 1 },
+  { id: 'u4', name: 'Carla Dias', email: 'carla@targ.studio', role: 'member', job_title: 'Social media e redação', area: 'social', color: '#b83f73', active: 1 },
+  { id: 'u6', name: 'Diego Melo', email: 'diego@targ.studio', role: 'member', job_title: 'Design', area: 'design', color: '#2a63c4', active: 1 },
   { id: 'u5', name: 'Marina (Café Aroma)', email: 'cliente@aromadaserra.com', role: 'member', kind: 'cliente', job_title: '', color: '#a5532a', active: 1 },
 ].map((u) => ({ kind: 'equipe', ...u }));
 const clients = [
@@ -28,7 +29,7 @@ const clients = [
   { id: 'c4', name: 'Studio Pilates Ser', parent_id: 'c1', color: '#b83f73', instagram: '@pilatesser', linkedin: '', whatsapp: '5585999990004', approval_token: 'pilates8m4', notes: '', active: 1 },
 ];
 const members = [
-  ['c2', 'u5'], ['c1', 'u2'], ['c1', 'u3'], ['c1', 'u4'], ['c2', 'u2'], ['c2', 'u3'], ['c3', 'u2'], ['c3', 'u4'], ['c4', 'u3'], ['c4', 'u4'],
+  ['c2', 'u5'], ['c3', 'u6'], ['c4', 'u6'], ['c6', 'u6'], ['c1', 'u2'], ['c1', 'u3'], ['c1', 'u4'], ['c2', 'u2'], ['c2', 'u3'], ['c3', 'u2'], ['c3', 'u4'], ['c4', 'u3'], ['c4', 'u4'],
 ].map(([client_id, user_id]) => ({ client_id, user_id }));
 
 const B = (objetivo, publico, mensagem, cta) => ({ objetivo, publico, mensagem, cta, referencias: '' });
@@ -68,12 +69,29 @@ const seed = [
   ['c8', 'Matrículas 2027 abertas', 'carrossel', 'agendado', 'u4', -2, dt(1, '09:00'), ['instagram', 'linkedin']],
   ['c8', 'Feira de ciências: resultados', 'feed', 'ideia', 'u3', 9, dt(16, '10:00'), ['instagram']],
 ];
-const posts = seed.map(([client_id, title, format, status, assignee_id, due, publish_at, platforms, extra = {}], i) => ({
-  id: `p${i + 1}`, client_id, title, format, status, assignee_id, due_at: d(due), publish_at, platforms,
-  caption: status === 'ideia' ? '' : `${title}.\n\nTexto de exemplo da legenda, com chamada para ação no final. 👇`,
-  briefing: B('Gerar reconhecimento e engajamento', 'Clientes atuais e seguidores da região', title, 'Saiba mais pelo link da bio'),
-  approval_requested_at: null, approved_at: null, position: i, created_at: nowIso(), ...extra,
-}));
+// Dono por etapa: social media (Bruno ou Carla) e designer (Ana ou Diego, conforme o cliente)
+const DESIGNER = { c3: 'u6', c4: 'u6', c6: 'u6' };
+const LABELS = { p1: ['Urgente'], p2: ['Institucional'], p8: ['Campanha', 'Data comemorativa'], p10: ['Promoção'], p14: ['Institucional'], p17: ['Campanha'], p20: ['Promoção'], p30: ['Data comemorativa'] };
+const posts = seed.map(([client_id, title, format, status, assignee_id, due, publish_at, platforms, extra = {}], i) => {
+  const id = `p${i + 1}`;
+  const social_id = assignee_id === null ? null : ['u3', 'u4'].includes(assignee_id) ? assignee_id : 'u3';
+  const designer_id = assignee_id === null && status !== 'design' ? null : DESIGNER[client_id] || 'u2';
+  const early = ['ideia', 'briefing', 'design'].includes(status);
+  const ck = defaultChecklist(format).map((x, k) => ({ ...x, ok: status !== 'design' ? !early : k < 2 }));
+  const p = { id, client_id, title, format, status, social_id, designer_id, due_at: d(due), publish_at, platforms,
+    design_due: early ? d(status === 'design' ? due : due + 2) : null, labels: LABELS[id] || [], checklist: early && status === 'ideia' ? [] : ck,
+    caption: status === 'ideia' ? '' : `${title}.\n\nTexto de exemplo da legenda, com chamada para ação no final. 👇`,
+    briefing: B('Gerar reconhecimento e engajamento', 'Clientes atuais e seguidores da região', title, 'Saiba mais pelo link da bio'),
+    approval_requested_at: null, approved_at: null, position: i, created_at: nowIso(), updated_at: nowIso(), ...extra };
+  p.assignee_id = ownerFor(p) || assignee_id;
+  return p;
+});
+posts.find((p) => p.id === 'p8').briefing = { ...B('Vender o blend de Natal', 'Clientes da loja e seguidores', 'Edição limitada, aroma de canela e cravo', 'Encomende pelo direct'), texto_arte: 'Blend de Natal\nEdição limitada', referencias: 'https://www.pinterest.com/search/pins/?q=cafe%20natal', links: 'https://drive.google.com/drive/folders/exemplo-fotos-blend' };
+const templates = [
+  { id: 't1', client_id: null, name: 'Dica da semana (carrossel)', data: { title: 'Dica da semana: ', format: 'carrossel', platforms: ['instagram'], caption: '', briefing: { objetivo: 'Educar e gerar salvamentos', cta: 'Salve para lembrar depois' }, labels: ['Recorrente'], checklist: defaultChecklist('carrossel') } },
+  { id: 't2', client_id: 'c2', name: 'Receita do mês', data: { title: 'Receita: ', format: 'reels', platforms: ['instagram'], caption: 'Receita de hoje ☕\n\nIngredientes:\n\nModo de preparo:', briefing: { objetivo: 'Engajamento com receitas', texto_arte: 'Nome da receita', cta: 'Marque quem vai fazer com você' }, labels: ['Recorrente'], checklist: defaultChecklist('reels') } },
+];
+const brandFiles = [];
 const comments = [
   { id: 'm1', post_id: 'p1', user_id: 'u1', author_name: 'Rafael', kind: 'comment', body: 'Ana, conseguimos fechar hoje? A data de publicação já passou.', created_at: d(-1) + 'T13:20:00Z' },
   { id: 'm2', post_id: 'p3', user_id: 'u4', author_name: 'Carla Dias', kind: 'status', body: 'Moveu de Design para Em aprovação', created_at: d(-3) + 'T09:00:00Z' },
@@ -89,6 +107,8 @@ const assets = [
   { id: 'a5', post_id: 'p8', version: 1, filename: 'blend.png', created_at: d(-2) + 'T10:00:00Z', url: art('Blend de Natal', '#7a2f1d', '#a5532a') },
 ];
 
+clients[1].brand = { cores: [{ nome: 'Café', hex: '#a5532a' }, { nome: 'Creme', hex: '#f3e3cc' }, { nome: 'Grão', hex: '#3b2418' }], fontes: [{ uso: 'Títulos', nome: 'Playfair Display' }, { uso: 'Textos', nome: 'Lato' }], faca: 'Fotos com luz natural, xícaras em destaque.', evite: 'Fundo preto chapado e fontes cursivas.', links: 'https://drive.google.com/drive/folders/exemplo-manual-aroma' };
+clients[1].editorial = { pilares: ['Receitas', 'Origem do café', 'Loja'], tom: 'Caloroso e simples, como uma conversa no balcão.', publico: 'Amantes de café da região.', hashtags: '#aromadaserra', frequencia: { instagram: 4, linkedin: 0, facebook: 1, tiktok: 0 } };
 clients[0].editorial = { pilares: ['Prevenção', 'Equipe', 'Bastidores', 'Depoimentos'], tom: 'Acolhedor e próximo, sem termos técnicos.', publico: 'Famílias da região, 30 a 55 anos.', hashtags: '#bemviver #saude', frequencia: { instagram: 3, linkedin: 1, facebook: 0, tiktok: 0 } };
 let logged = null;
 const err = (msg, status = 400) => { const e = new Error(msg); e.status = status; throw e; };
@@ -129,15 +149,16 @@ export async function handle(method, path, body = {}) {
   const mine = (cid) => !isCli || members.some((m) => m.user_id === me().id && m.client_id === cid);
   if (seg[0] === 'bootstrap') {
     if (isCli) return { user: me(), clients: clients.filter((c) => c.active && mine(c.id)).map(({ approval_token, whatsapp, notes, ...c }) => c), users: [me()], members: [], today: T };
-    return { user: me(), clients: clients.filter((c) => c.active), users, members, today: T };
+    return { user: me(), clients: clients.filter((c) => c.active), users, members, templates, today: T };
   }
 
   if (seg[0] === 'posts') {
     if (!seg[1] && M === 'GET') return { posts: posts.filter((x) => mine(x.client_id) && (!q.client_id || x.client_id === q.client_id)).map(enrich) };
     if (!seg[1] && M === 'POST') {
       if (!body.client_id || !body.title) err('Informe cliente e título.');
-      if (isCli) Object.assign(body, { status: 'ideia', assignee_id: null, due_at: null });
-      const post = { id: id('p'), format: 'feed', status: 'ideia', platforms: [], caption: '', briefing: null, assignee_id: null, due_at: null, publish_at: null, approval_requested_at: null, created_at: nowIso(), ...body };
+      if (isCli) Object.assign(body, { status: 'ideia', assignee_id: null, due_at: null, social_id: null, designer_id: null, design_due: null, labels: [], checklist: [] });
+      const post = { id: id('p'), format: 'feed', status: 'ideia', platforms: [], caption: '', briefing: null, assignee_id: null, social_id: null, designer_id: null, design_due: null, labels: [], checklist: [], due_at: null, publish_at: null, approval_requested_at: null, position: Math.max(0, ...posts.map((x) => Number(x.position) || 0)) + 1, created_at: nowIso(), updated_at: nowIso(), ...body };
+      post.assignee_id = ownerFor(post) || post.assignee_id;
       if (post.status === 'aprovacao') post.approval_requested_at = nowIso();
       posts.push(post); return { post: enrich(post) };
     }
@@ -145,8 +166,8 @@ export async function handle(method, path, body = {}) {
     if (!post || !mine(post.client_id)) err('Post não encontrado.', 404);
     if (seg[2] === 'review') {
       if (post.status !== 'aprovacao') err('Este post não está mais aguardando aprovação.', 409);
-      if (body.action === 'aprovar') { post.status = 'agendado'; post.approved_at = nowIso(); comments.push({ id: id('m'), post_id: post.id, user_id: me().id, author_name: me().name, kind: 'approved', body: body.comment || 'Aprovado.', created_at: nowIso() }); }
-      else { if (!body.comment) err('Descreva os ajustes desejados.'); post.status = 'design'; post.approval_requested_at = null; comments.push({ id: id('m'), post_id: post.id, user_id: me().id, author_name: me().name, kind: 'changes', body: body.comment, created_at: nowIso() }); }
+      if (body.action === 'aprovar') { post.status = 'agendado'; post.approved_at = nowIso(); post.assignee_id = post.social_id || post.assignee_id; comments.push({ id: id('m'), post_id: post.id, user_id: me().id, author_name: me().name, kind: 'approved', body: body.comment || 'Aprovado.', created_at: nowIso() }); }
+      else { if (!body.comment) err('Descreva os ajustes desejados.'); post.status = 'design'; post.approval_requested_at = null; post.assignee_id = post.designer_id || post.assignee_id; comments.push({ id: id('m'), post_id: post.id, user_id: me().id, author_name: me().name, kind: 'changes', body: body.comment, created_at: nowIso() }); }
       return { post: enrich(post) };
     }
     if (isCli && (M === 'DELETE' || M === 'PATCH') && post.status !== 'ideia') err('Você só pode editar cards na etapa Brainstorm.', 403);
@@ -163,7 +184,10 @@ export async function handle(method, path, body = {}) {
         if (body.status === 'aprovacao') post.approval_requested_at = nowIso();
         comments.push({ id: id('m'), post_id: post.id, user_id: me().id, author_name: me().name, kind: 'status', body: `Moveu de ${label(post.status)} para ${label(body.status)}`, created_at: nowIso() });
       }
+      const prevStatus = post.status;
       for (const [k, v] of Object.entries(body)) post[k] = v === '' ? null : v;
+      if (!('assignee_id' in body) && (body.status !== prevStatus || 'social_id' in body || 'designer_id' in body)) post.assignee_id = ownerFor(post) || post.assignee_id;
+      post.updated_at = nowIso();
       return { post: enrich(post) };
     }
   }
@@ -181,6 +205,21 @@ export async function handle(method, path, body = {}) {
     return { ok: true };
   }
 
+  if (seg[0] === 'templates') {
+    if (M === 'POST') { if (!body.name) err('Dê um nome ao modelo.'); const t = { id: id('t'), client_id: body.client_id || null, name: body.name, data: body.data }; templates.push(t); return { template: t }; }
+    templates.splice(templates.findIndex((t) => t.id === seg[1]), 1); return { ok: true };
+  }
+  if (seg[0] === 'brand-files') {
+    if (M === 'DELETE') { brandFiles.splice(brandFiles.findIndex((f) => f.id === seg[1]), 1); return { ok: true }; }
+    return brandFiles.find((f) => f.id === seg[1]);
+  }
+  if (seg[0] === 'clients' && seg[2] === 'brand-files') {
+    if (M === 'GET') return { files: brandFiles.filter((f) => f.client_id === seg[1]).map(({ url, ...f }) => ({ ...f, url })) };
+    const f = body.get('file');
+    const bf = { id: id('b'), client_id: seg[1], kind: body.get('kind') === 'logo' ? 'logo' : 'arquivo', filename: f.name, content_type: f.type || 'application/octet-stream', size: f.size, created_at: nowIso(), url: URL.createObjectURL(f) };
+    brandFiles.push(bf); return { id: bf.id };
+  }
+  if (seg[0] === 'clients' && seg[2] === 'brand') { const c = clients.find((x) => x.id === seg[1]); c.brand = body; return { brand: body }; }
   if (seg[0] === 'clients') {
     if (M === 'POST') { if (!body.name) err('Informe o nome do cliente.'); const c = { id: id('c'), active: 1, approval_token: Math.random().toString(36).slice(2, 12), ...body }; clients.push(c); return { id: c.id }; }
     const c = clients.find((x) => x.id === seg[1]);

@@ -1,10 +1,10 @@
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { hashPassword, verifyPassword, randomToken, sha256, SESSION_COOKIE, SESSION_DAYS } from './auth';
-import { postAlerts, todayIn, STATUSES, PLATFORMS, FORMATS } from '../public/js/deadlines.js';
+import { postAlerts, todayIn, ownerFor, STATUSES, PLATFORMS, FORMATS } from '../public/js/deadlines.js';
 
 type Env = { DB: D1Database; FILES: R2Bucket; ASSETS: Fetcher; TIMEZONE?: string };
-type User = { id: string; name: string; email: string; role: 'admin' | 'member'; kind: 'equipe' | 'cliente'; color: string; job_title: string | null };
+type User = { id: string; name: string; email: string; role: 'admin' | 'member'; kind: 'equipe' | 'cliente'; area: string | null; color: string; job_title: string | null };
 type Vars = { user: User };
 type C = Context<{ Bindings: Env; Variables: Vars }>;
 
@@ -20,7 +20,7 @@ async function loadUser(c: C): Promise<User | null> {
   const token = getCookie(c, SESSION_COOKIE);
   if (!token) return null;
   return c.env.DB.prepare(
-    `SELECT u.id, u.name, u.email, u.role, u.kind, u.color, u.job_title FROM sessions s
+    `SELECT u.id, u.name, u.email, u.role, u.kind, u.area, u.color, u.job_title FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > datetime('now') AND u.active = 1`
   ).bind(await sha256(token)).first<User>();
@@ -91,14 +91,14 @@ app.post('/api/public/aprovacao/:token/posts/:id', async (c) => {
   const who = String(name || client.name).slice(0, 80);
   if (action === 'aprovar') {
     await c.env.DB.batch([
-      c.env.DB.prepare(`UPDATE posts SET status = 'agendado', approved_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`).bind(post.id),
+      c.env.DB.prepare(`UPDATE posts SET status = 'agendado', approved_at = datetime('now'), assignee_id = COALESCE(social_id, assignee_id), updated_at = datetime('now') WHERE id = ?`).bind(post.id),
       c.env.DB.prepare(`INSERT INTO comments (id, post_id, author_name, kind, body) VALUES (?, ?, ?, 'approved', ?)`)
         .bind(uid(), post.id, who, comment ? String(comment) : 'Aprovado pelo cliente.'),
     ]);
   } else if (action === 'ajustes') {
     if (!comment) return bad(c, 'Descreva os ajustes desejados.');
     await c.env.DB.batch([
-      c.env.DB.prepare(`UPDATE posts SET status = 'design', approval_requested_at = NULL, updated_at = datetime('now') WHERE id = ?`).bind(post.id),
+      c.env.DB.prepare(`UPDATE posts SET status = 'design', approval_requested_at = NULL, assignee_id = COALESCE(designer_id, assignee_id), updated_at = datetime('now') WHERE id = ?`).bind(post.id),
       c.env.DB.prepare(`INSERT INTO comments (id, post_id, author_name, kind, body) VALUES (?, ?, ?, 'changes', ?)`)
         .bind(uid(), post.id, who, String(comment)),
     ]);
@@ -145,7 +145,14 @@ function visibleClientsSql(u: User) {
     ? { sql: 'SELECT * FROM clients WHERE active = 1 ORDER BY name', args: [] as string[] }
     : { sql: 'SELECT c.* FROM clients c JOIN client_members m ON m.client_id = c.id WHERE c.active = 1 AND m.user_id = ? ORDER BY c.name', args: [u.id] };
 }
-const withPlatforms = (r: any) => ({ ...r, platforms: r.platforms ? String(r.platforms).split(',') : [] });
+const parseJson = (v: unknown, fallback: unknown) => { try { return v ? JSON.parse(String(v)) : fallback; } catch { return fallback; } };
+const withPlatforms = (r: any) => ({ ...r, platforms: r.platforms ? String(r.platforms).split(',') : [],
+  ...('labels' in r ? { labels: parseJson(r.labels, []) } : {}), ...('checklist' in r ? { checklist: parseJson(r.checklist, []) } : {}) });
+const AREAS = ['social', 'design'];
+const cleanArea = (v: unknown) => (AREAS.includes(String(v)) ? String(v) : null);
+// Etiquetas e checklist do card chegam como listas; guardamos JSON limpo e com limites
+const cleanLabels = (v: unknown) => (Array.isArray(v) ? [...new Set(v.map((x) => String(x).trim().slice(0, 30)).filter(Boolean))].slice(0, 8) : []);
+const cleanChecklist = (v: unknown) => (Array.isArray(v) ? v.map((x: any) => ({ t: String(x?.t || '').trim().slice(0, 120), ok: !!x?.ok })).filter((x) => x.t).slice(0, 30) : []);
 
 app.get('/api/bootstrap', async (c) => {
   const u = c.get('user');
@@ -153,15 +160,18 @@ app.get('/api/bootstrap', async (c) => {
   if (u.kind === 'cliente') {
     // Cliente: só as próprias contas, sem link de aprovação, equipe ou observações internas
     const clients = await c.env.DB.prepare(q.sql).bind(...q.args).all();
-    const safe = clients.results.map((cl: any) => ({ id: cl.id, name: cl.name, color: cl.color, instagram: cl.instagram, linkedin: cl.linkedin, parent_id: cl.parent_id, editorial: cl.editorial }));
+    const safe = clients.results.map((cl: any) => ({ id: cl.id, name: cl.name, color: cl.color, instagram: cl.instagram, linkedin: cl.linkedin, parent_id: cl.parent_id, editorial: cl.editorial, brand: cl.brand }));
     return c.json({ user: u, clients: safe, users: [{ id: u.id, name: u.name, color: u.color, role: u.role, kind: u.kind, active: 1 }], members: [], today: todayIn(c.env.TIMEZONE) });
   }
   const [clients, users, members] = await Promise.all([
     c.env.DB.prepare(q.sql).bind(...q.args).all(),
-    c.env.DB.prepare('SELECT id, name, email, role, kind, color, job_title, active FROM users ORDER BY name').all(),
+    c.env.DB.prepare('SELECT id, name, email, role, kind, area, color, job_title, active FROM users ORDER BY name').all(),
     u.role === 'admin' ? c.env.DB.prepare('SELECT client_id, user_id FROM client_members').all() : Promise.resolve({ results: [] }),
   ]);
-  return c.json({ user: u, clients: clients.results, users: users.results, members: members.results, today: todayIn(c.env.TIMEZONE) });
+  const ids = new Set(clients.results.map((x: any) => x.id));
+  const tpl = await c.env.DB.prepare('SELECT id, client_id, name, data FROM post_templates ORDER BY name').all();
+  const templates = tpl.results.filter((t: any) => !t.client_id || ids.has(t.client_id)).map((t: any) => ({ ...t, data: parseJson(t.data, {}) }));
+  return c.json({ user: u, clients: clients.results, users: users.results, members: members.results, templates, today: todayIn(c.env.TIMEZONE) });
 });
 
 // ---------- Usuários (admin) ----------
@@ -171,8 +181,8 @@ app.post('/api/users', adminOnly, async (c) => {
   const id = uid();
   try {
     const kind = b.kind === 'cliente' ? 'cliente' : 'equipe';
-    await c.env.DB.prepare('INSERT INTO users (id, name, email, password_hash, role, kind, job_title, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(id, b.name, b.email, await hashPassword(b.password), b.role === 'admin' && kind === 'equipe' ? 'admin' : 'member', kind, b.job_title || null, b.color || '#532C79').run();
+    await c.env.DB.prepare('INSERT INTO users (id, name, email, password_hash, role, kind, area, job_title, color) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, b.name, b.email, await hashPassword(b.password), b.role === 'admin' && kind === 'equipe' ? 'admin' : 'member', kind, kind === 'equipe' ? cleanArea(b.area) : null, b.job_title || null, b.color || '#532C79').run();
   } catch {
     return bad(c, 'Já existe um usuário com este e-mail.', 409);
   }
@@ -187,6 +197,7 @@ app.patch('/api/users/:id', adminOnly, async (c) => {
   const args: unknown[] = [];
   for (const k of ['name', 'email', 'job_title', 'color'] as const) if (k in b) { sets.push(`${k} = ?`); args.push(b[k]); }
   if ('kind' in b) { sets.push('kind = ?'); args.push(b.kind === 'cliente' ? 'cliente' : 'equipe'); }
+  if ('area' in b) { sets.push('area = ?'); args.push(b.kind === 'cliente' ? null : cleanArea(b.area)); }
   if ('role' in b) { sets.push('role = ?'); args.push(b.role === 'admin' && b.kind !== 'cliente' ? 'admin' : 'member'); }
   if ('active' in b) { sets.push('active = ?'); args.push(b.active ? 1 : 0); }
   if (b.password) { if (b.password.length < 8) return bad(c, 'Senha com no mínimo 8 caracteres.'); sets.push('password_hash = ?'); args.push(await hashPassword(b.password)); }
@@ -302,14 +313,21 @@ app.post('/api/posts', async (c) => {
   if (!b.client_id || !b.title) return bad(c, 'Informe cliente e título.');
   if (!(await canSeeClient(c, b.client_id))) return bad(c, 'Sem acesso a este cliente.', 403);
   const err = validatePost(b); if (err) return bad(c, err);
-  if (isClientUser(c)) { b.status = 'ideia'; b.assignee_id = null; b.due_at = null; }  // cliente só cria no Brainstorm
+  if (isClientUser(c)) {  // cliente só cria no Brainstorm, sem dono, prazo, etiquetas ou checklist
+    for (const k of ['assignee_id', 'due_at', 'social_id', 'designer_id', 'design_due', 'labels', 'checklist']) delete b[k];
+    b.status = 'ideia';
+  }
   const id = uid();
   const status = b.status || 'ideia';
+  // Responsável atual = dono da etapa (social media ou designer); se não houver, o que vier no pedido
+  const assignee = ownerFor({ social_id: b.social_id, designer_id: b.designer_id }, status) || b.assignee_id || null;
   await c.env.DB.batch([
-    c.env.DB.prepare(`INSERT INTO posts (id, client_id, title, format, status, caption, briefing, assignee_id, due_at, publish_at, position, created_by, approval_requested_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    c.env.DB.prepare(`INSERT INTO posts (id, client_id, title, format, status, caption, briefing, assignee_id, social_id, designer_id, design_due, labels, checklist, due_at, publish_at, position, created_by, approval_requested_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(id, b.client_id, b.title, b.format || 'feed', status, b.caption || null, b.briefing ? JSON.stringify(b.briefing) : null,
-        b.assignee_id || null, b.due_at || null, b.publish_at || null, Date.now(), c.get('user').id,
+        assignee, b.social_id || null, b.designer_id || null, b.design_due || null,
+        b.labels ? JSON.stringify(cleanLabels(b.labels)) : null, b.checklist ? JSON.stringify(cleanChecklist(b.checklist)) : null,
+        b.due_at || null, b.publish_at || null, Date.now(), c.get('user').id,
         status === 'aprovacao' ? new Date().toISOString() : null),
     ...(b.platforms || []).map((p: string) => c.env.DB.prepare('INSERT INTO post_platforms (post_id, platform) VALUES (?, ?)').bind(id, p)),
   ]);
@@ -329,9 +347,18 @@ app.patch('/api/posts/:id', async (c) => {
   }
   const sets: string[] = ["updated_at = datetime('now')"];
   const args: unknown[] = [];
-  for (const k of ['title', 'format', 'status', 'caption', 'assignee_id', 'due_at', 'publish_at', 'position'] as const)
+  for (const k of ['title', 'format', 'status', 'caption', 'due_at', 'publish_at', 'position', 'social_id', 'designer_id', 'design_due'] as const)
     if (k in b) { sets.push(`${k} = ?`); args.push(b[k] === '' ? null : b[k]); }
   if ('briefing' in b) { sets.push('briefing = ?'); args.push(b.briefing ? JSON.stringify(b.briefing) : null); }
+  if ('labels' in b) { sets.push('labels = ?'); args.push(JSON.stringify(cleanLabels(b.labels))); }
+  if ('checklist' in b) { sets.push('checklist = ?'); args.push(JSON.stringify(cleanChecklist(b.checklist))); }
+  // O card muda de dono ao mudar de etapa (ou quando trocam a social media / o designer da etapa atual).
+  // Sem dono definido para a etapa, fica com quem já estava. Um responsável escolhido à mão vale até a próxima troca.
+  if ('assignee_id' in b) { sets.push('assignee_id = ?'); args.push(b.assignee_id || null); }
+  else if (['status', 'social_id', 'designer_id'].some((k) => k in b)) {
+    const next = ownerFor({ ...current, ...b }, b.status || current.status);
+    if (next && next !== current.assignee_id) { sets.push('assignee_id = ?'); args.push(next); }
+  }
   const stmts: D1PreparedStatement[] = [];
   if (b.status && b.status !== current.status) {
     if (b.status === 'aprovacao') sets.push("approval_requested_at = datetime('now')");
@@ -382,14 +409,14 @@ app.post('/api/posts/:id/review', async (c) => {
   const u = c.get('user');
   if (action === 'aprovar') {
     await c.env.DB.batch([
-      c.env.DB.prepare(`UPDATE posts SET status = 'agendado', approved_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`).bind(post.id),
+      c.env.DB.prepare(`UPDATE posts SET status = 'agendado', approved_at = datetime('now'), assignee_id = COALESCE(social_id, assignee_id), updated_at = datetime('now') WHERE id = ?`).bind(post.id),
       c.env.DB.prepare(`INSERT INTO comments (id, post_id, user_id, author_name, kind, body) VALUES (?, ?, ?, ?, 'approved', ?)`)
         .bind(uid(), post.id, u.id, u.name, comment ? String(comment).slice(0, 4000) : 'Aprovado.'),
     ]);
   } else if (action === 'ajustes') {
     if (!comment || !String(comment).trim()) return bad(c, 'Descreva os ajustes desejados.');
     await c.env.DB.batch([
-      c.env.DB.prepare(`UPDATE posts SET status = 'design', approval_requested_at = NULL, updated_at = datetime('now') WHERE id = ?`).bind(post.id),
+      c.env.DB.prepare(`UPDATE posts SET status = 'design', approval_requested_at = NULL, assignee_id = COALESCE(designer_id, assignee_id), updated_at = datetime('now') WHERE id = ?`).bind(post.id),
       c.env.DB.prepare(`INSERT INTO comments (id, post_id, user_id, author_name, kind, body) VALUES (?, ?, ?, ?, 'changes', ?)`)
         .bind(uid(), post.id, u.id, u.name, String(comment).slice(0, 4000)),
     ]);
@@ -444,6 +471,82 @@ app.put('/api/clients/:id/editorial', teamOnly, async (c) => {
   return c.json({ editorial: clean });
 });
 
+// ---------- Biblioteca de marca (cores, fontes, logos e arquivos) ----------
+const brandText = (v: unknown, n = 1000) => String(v ?? '').slice(0, n);
+app.put('/api/clients/:id/brand', teamOnly, async (c) => {
+  const id = c.req.param('id')!;
+  if (!(await canSeeClient(c, id))) return bad(c, 'Sem acesso a este cliente.', 403);
+  const b = await c.req.json();
+  const clean = {
+    cores: (Array.isArray(b.cores) ? b.cores : []).map((x: any) => ({ nome: brandText(x?.nome, 40), hex: /^#[0-9a-f]{6}$/i.test(String(x?.hex)) ? String(x.hex) : '#000000' })).slice(0, 16),
+    fontes: (Array.isArray(b.fontes) ? b.fontes : []).map((x: any) => ({ uso: brandText(x?.uso, 40), nome: brandText(x?.nome, 60) })).filter((x: any) => x.nome).slice(0, 8),
+    faca: brandText(b.faca), evite: brandText(b.evite), links: brandText(b.links, 2000),
+  };
+  await c.env.DB.prepare('UPDATE clients SET brand = ? WHERE id = ?').bind(JSON.stringify(clean), id).run();
+  return c.json({ brand: clean });
+});
+app.get('/api/clients/:id/brand-files', async (c) => {
+  const id = c.req.param('id')!;
+  if (!(await canSeeClient(c, id))) return bad(c, 'Sem acesso a este cliente.', 403);
+  const { results } = await c.env.DB.prepare('SELECT id, kind, filename, content_type, size, created_at FROM brand_files WHERE client_id = ? ORDER BY kind DESC, created_at').bind(id).all();
+  return c.json({ files: results });
+});
+app.post('/api/clients/:id/brand-files', teamOnly, async (c) => {
+  const id = c.req.param('id')!;
+  if (!(await canSeeClient(c, id))) return bad(c, 'Sem acesso a este cliente.', 403);
+  const form = await c.req.formData();
+  const file = form.get('file');
+  if (!(file instanceof File)) return bad(c, 'Envie um arquivo.');
+  if (file.size > MAX_UPLOAD) return bad(c, 'Arquivo maior que 50 MB.');
+  const fid = uid();
+  const kind = form.get('kind') === 'logo' ? 'logo' : 'arquivo';
+  const key = `marca/${id}/${fid}`;
+  await c.env.FILES.put(key, file.stream(), { httpMetadata: { contentType: file.type || 'application/octet-stream' } });
+  await c.env.DB.prepare('INSERT INTO brand_files (id, client_id, kind, r2_key, filename, content_type, size, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(fid, id, kind, key, file.name, file.type || 'application/octet-stream', file.size, c.get('user').id).run();
+  return c.json({ id: fid });
+});
+async function brandFile(c: C) {
+  const f = await c.env.DB.prepare('SELECT id, client_id, r2_key, content_type FROM brand_files WHERE id = ?').bind(c.req.param('id')).first<{ id: string; client_id: string; r2_key: string; content_type: string }>();
+  return f && (await canSeeClient(c, f.client_id)) ? f : null;
+}
+app.get('/api/brand-files/:id', async (c) => {
+  const f = await brandFile(c);
+  return f ? serveFile(c, f.r2_key, f.content_type) : c.notFound();
+});
+app.delete('/api/brand-files/:id', teamOnly, async (c) => {
+  const f = await brandFile(c);
+  if (!f) return bad(c, 'Arquivo não encontrado.', 404);
+  await c.env.FILES.delete(f.r2_key);
+  await c.env.DB.prepare('DELETE FROM brand_files WHERE id = ?').bind(f.id).run();
+  return c.json({ ok: true });
+});
+
+// ---------- Modelos de card (posts recorrentes) ----------
+app.post('/api/templates', teamOnly, async (c) => {
+  const b = await c.req.json();
+  const name = String(b.name || '').trim().slice(0, 80);
+  if (!name) return bad(c, 'Dê um nome ao modelo.');
+  if (b.client_id && !(await canSeeClient(c, b.client_id))) return bad(c, 'Sem acesso a este cliente.', 403);
+  const d = b.data || {};
+  const data = {
+    title: String(d.title || '').slice(0, 200), format: FORMAT_IDS.includes(d.format) ? d.format : 'feed',
+    platforms: Array.isArray(d.platforms) ? d.platforms.filter((p: string) => PLATFORM_IDS.includes(p)) : [],
+    caption: String(d.caption || '').slice(0, 5000), briefing: d.briefing && typeof d.briefing === 'object' ? d.briefing : {},
+    checklist: cleanChecklist(d.checklist), labels: cleanLabels(d.labels),
+  };
+  const id = uid();
+  await c.env.DB.prepare('INSERT INTO post_templates (id, client_id, name, data, created_by) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, b.client_id || null, name, JSON.stringify(data), c.get('user').id).run();
+  return c.json({ template: { id, client_id: b.client_id || null, name, data } });
+});
+app.delete('/api/templates/:id', teamOnly, async (c) => {
+  const t = await c.env.DB.prepare('SELECT client_id FROM post_templates WHERE id = ?').bind(c.req.param('id')).first<{ client_id: string | null }>();
+  if (!t || (t.client_id && !(await canSeeClient(c, t.client_id)))) return bad(c, 'Modelo não encontrado.', 404);
+  await c.env.DB.prepare('DELETE FROM post_templates WHERE id = ?').bind(c.req.param('id')).run();
+  return c.json({ ok: true });
+});
+
 app.get('/api/notifications', async (c) => {
   const { results } = await c.env.DB.prepare('SELECT * FROM notifications WHERE user_id = ? AND read_at IS NULL ORDER BY created_at DESC LIMIT 50')
     .bind(c.get('user').id).all();
@@ -456,7 +559,7 @@ app.notFound((c) => (c.req.path.startsWith('/api/') ? bad(c, 'Rota não encontra
 async function dailyDigest(env: Env) {
   const today = todayIn(env.TIMEZONE);
   const { results: posts } = await env.DB.prepare(
-    `SELECT p.id, p.title, p.status, p.due_at, p.publish_at, p.approval_requested_at, p.assignee_id, c.name AS client_name
+    `SELECT p.id, p.title, p.status, p.due_at, p.design_due, p.publish_at, p.approval_requested_at, p.assignee_id, p.social_id, c.name AS client_name
      FROM posts p JOIN clients c ON c.id = p.client_id WHERE c.active = 1 AND p.status != 'publicado'`
   ).all<any>();
   const { results: admins } = await env.DB.prepare(`SELECT id FROM users WHERE role = 'admin' AND active = 1`).all<{ id: string }>();
@@ -464,7 +567,8 @@ async function dailyDigest(env: Env) {
   for (const p of posts) {
     const alert = postAlerts(p, today).find((a) => ['danger', 'warn'].includes(a.tone));
     if (!alert) continue;
-    const to = new Set([...(p.assignee_id ? [p.assignee_id] : []), ...admins.map((a) => a.id)]);
+    // Design atrasado também avisa a social media do post
+    const to = new Set([...(p.assignee_id ? [p.assignee_id] : []), ...(alert.code.startsWith('design') && p.social_id ? [p.social_id] : []), ...admins.map((a) => a.id)]);
     for (const userId of to)
       stmts.push(env.DB.prepare('INSERT OR IGNORE INTO notifications (id, user_id, post_id, code, message, day) VALUES (?, ?, ?, ?, ?, ?)')
         .bind(uid(), userId, p.id, alert.code, `${p.client_name} · ${p.title}: ${alert.label}`, today));
