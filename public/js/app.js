@@ -178,6 +178,7 @@ const TONE_RANK = { danger: 0, warn: 1, wait: 2, info: 3, muted: 4, ok: 5 };
 /** Um item por post: o prazo mais urgente dele (para listas sem repetição). */
 const onePerPost = (items) => { const m = new Map(); for (const it of items) { const cur = m.get(it.post.id); if (!cur || TONE_RANK[it.tone] < TONE_RANK[cur.tone] || (it.tone === cur.tone && it.date < cur.date)) m.set(it.post.id, it); } return [...m.values()].sort((a, b) => TONE_RANK[a.tone] - TONE_RANK[b.tone] || a.date.localeCompare(b.date)); };
 const worst = (items) => items.reduce((w, it) => (TONE_RANK[it.tone] < TONE_RANK[w] ? it.tone : w), 'ok');
+const matrixPosts = (c, own) => (own ? S.posts.filter((p) => p.client_id === c.id) : postsOf(c));
 const postsOf = (c) => { const ids = isSub(c) ? [c.id] : groupIds(c); return S.posts.filter((p) => ids.includes(p.client_id)); };
 
 function clientStats(c) {
@@ -238,12 +239,13 @@ function clientGrid() {
 }
 
 /** Matriz cliente × dia: a melhor forma de ver, de uma vez, onde estão os prazos de todos os clientes. */
-function deadlineMatrix(days = 14) {
+// rowsSpec: [{ c, own }] (own = só os posts da própria empresa, sem as subempresas). Padrão: todos os clientes/grupos.
+function deadlineMatrix(days = 14, rowsSpec = null) {
   const cols = Array.from({ length: days }, (_, i) => addDays(S.today, i));
   const end = cols[cols.length - 1];
-  const rows = topClients().map((c) => {
-    const items = deadlineItems(postsOf(c).filter((p) => p.status !== 'publicado')).filter((i) => i.date <= end && (i.tone !== 'ok' || i.date >= S.today));
-    return { c, items, late: items.filter((i) => i.date < S.today) };
+  const rows = (rowsSpec || topClients().map((c) => ({ c, own: false }))).map(({ c, own }) => {
+    const items = deadlineItems(matrixPosts(c, own).filter((p) => p.status !== 'publicado')).filter((i) => i.date <= end && (i.tone !== 'ok' || i.date >= S.today));
+    return { c, own, items, late: items.filter((i) => i.date < S.today) };
   }).filter((r) => r.items.length)
     .sort((a, b) => (b.late.length > 0) - (a.late.length > 0) || (a.items[0]?.date || '').localeCompare(b.items[0]?.date || ''));
   if (!rows.length) return `<div class="empty-ok">${icon('checkc')}Nenhum prazo nos próximos ${days} dias.</div>`;
@@ -251,7 +253,7 @@ function deadlineMatrix(days = 14) {
     if (!list.length) return `<td class="mx-c"></td>`;
     const t = worst(list);
     const tip = list.map((i) => `${i.label}: ${i.post.title}`).join('\n');
-    return `<td class="mx-c"><button class="mx-pill ${t}" data-act="cell" data-client="${esc(r.c.id)}" data-d="${key}" title="${esc(tip)}">${list.length}</button></td>`;
+    return `<td class="mx-c"><button class="mx-pill ${t}" data-act="cell" data-client="${esc(r.c.id)}"${r.own ? ' data-own="1"' : ''} data-d="${key}" title="${esc(tip)}">${list.length}</button></td>`;
   };
   return `<div class="mx-wrap"><table class="mx"><thead><tr><th class="mx-name">Cliente</th><th class="mx-late">Atrasados</th>${cols.map((d) => { const wd = new Date(d + 'T12:00:00Z').getUTCDay(); return `<th class="${d === S.today ? 'is-today' : ''}${wd === 0 || wd === 6 ? ' wkd' : ''}"><span>${d === S.today ? 'Hoje' : wdShort(d)}</span><b>${+d.slice(8)}</b></th>`; }).join('')}</tr></thead>
     <tbody>${rows.map((r) => `<tr><th class="mx-name"><a href="#cliente-${esc(r.c.id)}">${logoBox(r.c, 26)}<span>${esc(r.c.name)}</span></a></th>${cell(r, r.late, 'late')}${cols.map((d) => { const wd = new Date(d + 'T12:00:00Z').getUTCDay(); return cell(r, r.items.filter((i) => i.date === d), d).replace('class="mx-c"', `class="mx-c${d === S.today ? ' is-today' : ''}${wd === 0 || wd === 6 ? ' wkd' : ''}"`); }).join('')}</tr>`).join('')}</tbody></table></div>
@@ -313,7 +315,7 @@ function viewHome() {
   const today = items.filter((i) => i.date === S.today && i.tone !== 'ok').length;
   const waiting = open.filter((p) => p.status === 'aprovacao').length;
   const week = items.filter((i) => { const n = dayDiff(S.today, i.date); return n >= 0 && n < 7; }).length;
-  const upcoming = onePerPost(items.filter((i) => i.tone !== 'ok' && dayDiff(S.today, i.date) <= 2)).slice(0, 6);
+  const upcoming = onePerPost(items.filter((i) => i.tone !== 'ok' && dayDiff(S.today, i.date) <= 2)).slice(0, 8);
   shell(`Olá, ${esc(S.me.name.split(' ')[0])}!`, 'Prazos, lembretes e situação de todos os clientes', `
     <div class="kpis">
       <button class="kpi alert" data-go="prazos"><span>Atrasados</span><b>${late}</b></button>
@@ -322,9 +324,8 @@ function viewHome() {
       <button class="kpi" data-go="prazos"><span>Prazos nos próximos 7 dias</span><b>${week}</b></button>
     </div>
     <div class="home-grid">
-      <section class="card"><div class="sec-head" style="margin-bottom:12px"><div><h3 style="margin:0">Prazos por cliente · próximos 14 dias</h3></div><a class="btn ghost sm" href="#prazos">Ver todos os prazos ${icon('right')}</a></div>
-        ${deadlineMatrix(14)}
-        ${upcoming.length ? `<h3 style="margin:18px 0 4px">Para resolver primeiro</h3><div class="list">${upcoming.map((i) => itemRow(i)).join('')}</div>` : ''}
+      <section class="card"><div class="sec-head" style="margin-bottom:8px"><div><h3 style="margin:0">Para resolver primeiro</h3></div><a class="btn ghost sm" href="#prazos">Ver todos os prazos ${icon('right')}</a></div>
+        ${upcoming.length ? `<div class="list">${upcoming.map((i) => itemRow(i)).join('')}</div>` : `<div class="empty-ok">${icon('checkc')}Nada vencendo nos próximos 2 dias.</div>`}
       </section>
       ${remindersPanel({ limit: 7 })}
     </div>
@@ -459,6 +460,7 @@ function clientOverview(c, posts, subs) {
       <button class="kpi wait" data-act="tab" data-tab="kanban"><span>Com o cliente</span><b>${st.waiting}</b></button>
       <button class="kpi" data-act="tab" data-tab="cronograma"><span>Prazos em 7 dias</span><b>${st.week}</b></button>
       <button class="kpi ok" data-act="tab" data-tab="calendario"><span>Publicados em 30 dias</span><b>${pub}</b></button></div>
+    <section class="card"><h3>Prazos · próximos 14 dias</h3>${deadlineMatrix(14, subs.length ? [{ c, own: true }, ...subs.map((k) => ({ c: k, own: false }))] : [{ c, own: false }])}</section>
     <div class="home-grid">
       <section class="card"><div class="sec-head" style="margin-bottom:8px"><h3 style="margin:0">Próximos prazos · 14 dias</h3>${allItems.length > items.length ? `<button class="btn ghost sm" data-act="tab" data-tab="cronograma">Ver os ${allItems.length} no cronograma ${icon('right')}</button>` : ''}</div><div class="list">${items.map((i) => itemRow(i, subs.length > 0)).join('') || `<div class="empty-ok">${icon('checkc')}Nenhum prazo pendente nas próximas 2 semanas.</div>`}</div></section>
       ${remindersPanel({ clientId: c.id, limit: 6 })}
@@ -904,7 +906,7 @@ root.addEventListener('click', async (e) => {
     if (a === 'ajustes') { const f = root.querySelector(`[data-ajform="${el.dataset.id}"]`); f.hidden = false; return f.comment.focus(); }
     if (a === 'cell') {
       const c = client(el.dataset.client); const d = el.dataset.d;
-      const list = deadlineItems(postsOf(c).filter((p) => p.status !== 'publicado')).filter((i) => (d === 'late' ? i.date < S.today : i.date === d));
+      const list = deadlineItems(matrixPosts(c, !!el.dataset.own).filter((p) => p.status !== 'publicado')).filter((i) => (d === 'late' ? i.date < S.today : i.date === d));
       return modal({ title: `${c.name} · ${d === 'late' ? 'Atrasados' : fmtLong(d)}`, submit: null, wide: true, body: `<div class="list">${list.map((i) => itemRow(i, isSub(c) ? false : subsOf(c.id).length > 0).replace('data-act="open"', 'data-pid')).join('')}</div>`,
         onReady: (f, close) => f.addEventListener('click', (ev) => { const r = ev.target.closest('[data-pid]'); if (r) { close(); openPost(r.dataset.id); } }) });
     }
